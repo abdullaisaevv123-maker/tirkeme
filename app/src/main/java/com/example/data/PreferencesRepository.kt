@@ -26,6 +26,7 @@ class PreferencesRepository(private val context: Context) {
         val READER_LINE_SPACING = stringPreferencesKey("reader_line_spacing")
         val LAST_CHAPTER_ID = stringPreferencesKey("last_chapter_id")
         val DISCLAIMER_ACCEPTED = booleanPreferencesKey("disclaimer_accepted")
+        val GUEST_MODE_ENABLED = booleanPreferencesKey("guest_mode_enabled")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -41,6 +42,10 @@ class PreferencesRepository(private val context: Context) {
             lastReadChapterId = p[Keys.LAST_CHAPTER_ID] ?: "intro",
             disclaimerAccepted = p[Keys.DISCLAIMER_ACCEPTED] ?: false
         )
+    }
+
+    val guestModeFlow: Flow<Boolean> = context.dataStore.data.map { p ->
+        p[Keys.GUEST_MODE_ENABLED] ?: false
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -81,5 +86,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDisclaimerAccepted(accepted: Boolean) {
         context.dataStore.edit { it[Keys.DISCLAIMER_ACCEPTED] = accepted }
+    }
+
+    suspend fun setGuestMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.GUEST_MODE_ENABLED] = enabled }
     }
 }

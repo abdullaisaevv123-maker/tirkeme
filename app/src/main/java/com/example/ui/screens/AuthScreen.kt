@@ -28,9 +28,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -138,7 +140,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
@@ -166,7 +168,7 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            onAuthCancelled(e.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: e.message)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -199,7 +201,8 @@ fun signOutUser(
 fun AuthScreen(
     selectedLanguage: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueAsGuest: () -> Unit
 ) {
     val s = LocalAppStrings.current
     val context = LocalContext.current
@@ -336,9 +339,13 @@ fun AuthScreen(
                             errorMessage = msg.ifBlank { s.authErrorGeneric }
                         },
                         scope = scope,
-                        onAuthCancelled = {
+                        onAuthCancelled = { detail ->
                             isLoading = false
-                            errorMessage = s.authCancelled
+                            errorMessage = if (detail.isNullOrBlank()) {
+                                s.authCancelled
+                            } else {
+                                "${s.authCancelled} ($detail)"
+                            }
                         }
                     )
                 },
@@ -367,6 +374,31 @@ fun AuthScreen(
                     Text(s.authGoogleButton, fontWeight = FontWeight.Bold)
                 }
             }
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = onContinueAsGuest,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("guest_sign_in_button")
+            ) {
+                Icon(Icons.Outlined.PersonOutline, contentDescription = null)
+                Spacer(Modifier.width(10.dp))
+                Text(s.authGuestButton, fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = s.authGuestNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
 
             if (errorMessage != null) {
                 Spacer(Modifier.height(12.dp))

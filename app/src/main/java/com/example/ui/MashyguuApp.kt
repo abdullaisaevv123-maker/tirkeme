@@ -54,6 +54,10 @@ fun MashyguuApp(
     viewModel: AppViewModel,
     userEmail: String,
     userDisplayName: String,
+    isGuest: Boolean = false,
+    isConnectingGoogle: Boolean = false,
+    connectGoogleError: String? = null,
+    onConnectGoogle: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -245,6 +249,10 @@ fun MashyguuApp(
                 prefs = uiState.prefs,
                 userEmail = userEmail,
                 userDisplayName = userDisplayName,
+                isGuest = isGuest,
+                isConnectingGoogle = isConnectingGoogle,
+                connectGoogleError = connectGoogleError,
+                onConnectGoogle = onConnectGoogle,
                 onLanguageChange = { viewModel.setLanguage(it) },
                 onThemeChange = { viewModel.setThemeMode(it) },
                 onSoundChange = { viewModel.setSoundEnabled(it) },

@@ -49,12 +49,15 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.example.data.WellnessRepository
 import java.io.File
 
 data class MainUiState(
@@ -85,9 +88,12 @@ class AppViewModel(
     private val currentUserId: String,
     private val prefsRepo: PreferencesRepository,
     private val bookRepo: BookRepository,
-    private val cloudRepo: CloudSyncRepository,
+    private val wellnessRepo: WellnessRepository,
+    private val cloudRepo: CloudSyncRepository?,
     private val pdfRepo: PdfLibraryRepository
 ) : ViewModel() {
+
+    val isGuestMode: Boolean = cloudRepo == null || currentUserId == GUEST_USER_ID
 
     private val _chapters = MutableStateFlow<List<BookChapter>>(emptyList())
     private val _isLoadingBook = MutableStateFlow(true)
@@ -114,57 +120,91 @@ class AppViewModel(
                 .none { it is com.google.firebase.firestore.FirebaseFirestoreException }
     }
 
-    private val safeCloudPrefs = cloudRepo.observePrefs(currentUserId)
-        .catch { e ->
+    private val safeCloudPrefs = cloudRepo?.observePrefs(currentUserId)
+        ?.catch { e ->
             if (isPureCancellation(e)) throw e
             emit(null)
-        }
+        } ?: flowOf(null)
 
-    private val safeCompletedDays = cloudRepo.observeCompletedDays(currentUserId)
-        .map { list -> list.map { it.id }.toSet() }
-        .catch { e ->
-            if (isPureCancellation(e)) throw e
-            emit(emptySet())
-        }
+    private val safeCompletedDays = if (cloudRepo != null) {
+        cloudRepo.observeCompletedDays(currentUserId)
+            .map { list -> list.map { it.id }.toSet() }
+            .catch { e ->
+                if (isPureCancellation(e)) throw e
+                emit(emptySet())
+            }
+    } else {
+        wellnessRepo.completedDaysFlow.map { list -> list.map { it.dayKey }.toSet() }
+    }
 
-    private val safeMeasurements = cloudRepo.observeMeasurements(currentUserId)
-        .map { list ->
-            list.map { dto ->
+    private val safeMeasurements = if (cloudRepo != null) {
+        cloudRepo.observeMeasurements(currentUserId)
+            .map { list ->
+                list.map { dto ->
+                    MeasurementItem(
+                        id = dto.id,
+                        recordedAtMillis = dto.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                        lengthCm = dto.lengthCm.toFloat(),
+                        girthCm = dto.girthCm.toFloat(),
+                        note = dto.note
+                    )
+                }
+            }
+            .catch { e ->
+                if (isPureCancellation(e)) throw e
+                emit(emptyList())
+            }
+    } else {
+        wellnessRepo.measurementsFlow.map { list ->
+            list.map { entity ->
                 MeasurementItem(
-                    id = dto.id,
-                    recordedAtMillis = dto.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
-                    lengthCm = dto.lengthCm.toFloat(),
-                    girthCm = dto.girthCm.toFloat(),
-                    note = dto.note
+                    id = entity.id.toString(),
+                    recordedAtMillis = entity.recordedAtMillis,
+                    lengthCm = entity.lengthCm,
+                    girthCm = entity.girthCm,
+                    note = entity.note
                 )
             }
         }
-        .catch { e ->
-            if (isPureCancellation(e)) throw e
-            emit(emptyList())
-        }
+    }
 
-    private val safeBookmarks = cloudRepo.observeBookmarks(currentUserId)
-        .map { list -> list.map { it.id }.toSet() }
-        .catch { e ->
-            if (isPureCancellation(e)) throw e
-            emit(emptySet())
-        }
+    private val safeBookmarks = if (cloudRepo != null) {
+        cloudRepo.observeBookmarks(currentUserId)
+            .map { list -> list.map { it.id }.toSet() }
+            .catch { e ->
+                if (isPureCancellation(e)) throw e
+                emit(emptySet())
+            }
+    } else {
+        wellnessRepo.bookmarksFlow.map { list -> list.map { it.chapterId }.toSet() }
+    }
 
-    private val safeProgress = cloudRepo.observeReadingProgress(currentUserId)
-        .map { list ->
-            list.associate { dto ->
-                dto.id to ReadingProgressItem(
-                    chapterId = dto.id,
-                    lastBlockIndex = dto.lastBlockIndex.toInt(),
-                    totalBlocks = dto.totalBlocks.toInt().coerceAtLeast(1)
+    private val safeProgress = if (cloudRepo != null) {
+        cloudRepo.observeReadingProgress(currentUserId)
+            .map { list ->
+                list.associate { dto ->
+                    dto.id to ReadingProgressItem(
+                        chapterId = dto.id,
+                        lastBlockIndex = dto.lastBlockIndex.toInt(),
+                        totalBlocks = dto.totalBlocks.toInt().coerceAtLeast(1)
+                    )
+                }
+            }
+            .catch { e ->
+                if (isPureCancellation(e)) throw e
+                emit(emptyMap())
+            }
+    } else {
+        wellnessRepo.readingProgressFlow.map { list ->
+            list.associate { entity ->
+                entity.chapterId to ReadingProgressItem(
+                    chapterId = entity.chapterId,
+                    lastBlockIndex = entity.lastBlockIndex,
+                    totalBlocks = entity.totalBlocks.coerceAtLeast(1)
                 )
             }
         }
-        .catch { e ->
-            if (isPureCancellation(e)) throw e
-            emit(emptyMap())
-        }
+    }
 
     private val mergedPrefsFlow = combine(
         prefsRepo.prefsFlow,
@@ -269,9 +309,46 @@ class AppViewModel(
             _chapters.value = loaded
             _isLoadingBook.value = false
         }
-        viewModelScope.launch {
-            // Ensure cloud settings doc exists on first login
-            cloudRepo.saveFullPrefsIfMissing(uiState.value.prefs)
+        if (cloudRepo != null) {
+            viewModelScope.launch {
+                val localPrefs = prefsRepo.prefsFlow.first()
+                // Ensure cloud settings doc exists on first login
+                cloudRepo.saveFullPrefsIfMissing(localPrefs)
+                migrateLocalGuestDataIfNeeded(cloudRepo)
+            }
+        }
+    }
+
+    private suspend fun migrateLocalGuestDataIfNeeded(remote: CloudSyncRepository) {
+        val localDays = wellnessRepo.completedDaysFlow.first()
+        val localMeasurements = wellnessRepo.measurementsFlow.first()
+        val localBookmarks = wellnessRepo.bookmarksFlow.first()
+        val localProgress = wellnessRepo.readingProgressFlow.first()
+
+        if (localDays.isEmpty() && localMeasurements.isEmpty() &&
+            localBookmarks.isEmpty() && localProgress.isEmpty()
+        ) return
+
+        var allOk = true
+        for (day in localDays) {
+            val res = remote.setCompletedDay(day.dayKey, day.weekNumber, day.dayIndex, true)
+            if (res.isFailure) allOk = false
+        }
+        for (m in localMeasurements) {
+            val res = remote.addMeasurement(m.lengthCm, m.girthCm, m.note)
+            if (res.isFailure) allOk = false
+        }
+        for (b in localBookmarks) {
+            val res = remote.setBookmark(b.chapterId, true)
+            if (res.isFailure) allOk = false
+        }
+        for (p in localProgress) {
+            val res = remote.saveReadingProgress(p.chapterId, p.lastBlockIndex, p.totalBlocks)
+            if (res.isFailure) allOk = false
+        }
+        if (allOk) {
+            wellnessRepo.clearAllLocalData()
+            _toastMessage.value = currentStrings().guestLinkedToast
         }
     }
 
@@ -304,7 +381,7 @@ class AppViewModel(
     fun acceptDisclaimer() {
         viewModelScope.launch {
             prefsRepo.setDisclaimerAccepted(true)
-            cloudRepo.updatePrefsField(mapOf("disclaimerAccepted" to true), uiState.value.prefs.copy(disclaimerAccepted = true))
+            cloudRepo?.updatePrefsField(mapOf("disclaimerAccepted" to true), uiState.value.prefs.copy(disclaimerAccepted = true))
         }
     }
 
@@ -374,7 +451,7 @@ class AppViewModel(
         _openReaderChapterId.value = chapterId
         viewModelScope.launch {
             prefsRepo.setLastChapterId(chapterId)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("lastReadChapterId" to chapterId.take(64)),
                 uiState.value.prefs.copy(lastReadChapterId = chapterId)
             )
@@ -388,8 +465,13 @@ class AppViewModel(
     fun toggleBookmark(chapterId: String) {
         val current = uiState.value.bookmarkedChapterIds.contains(chapterId)
         viewModelScope.launch {
-            val res = cloudRepo.setBookmark(chapterId, !current)
-            if (res.isSuccess) {
+            if (cloudRepo != null) {
+                val res = cloudRepo.setBookmark(chapterId, !current)
+                if (res.isSuccess) {
+                    _toastMessage.value = if (current) currentStrings().bookmarkRemovedToast else currentStrings().bookmarkAddedToast
+                }
+            } else {
+                wellnessRepo.toggleBookmark(chapterId, current)
                 _toastMessage.value = if (current) currentStrings().bookmarkRemovedToast else currentStrings().bookmarkAddedToast
             }
         }
@@ -402,14 +484,18 @@ class AppViewModel(
         if (lastSavedProgress == nextPair) return
         lastSavedProgress = nextPair
         viewModelScope.launch {
-            cloudRepo.saveReadingProgress(chapterId, lastBlockIndex, totalBlocks)
+            if (cloudRepo != null) {
+                cloudRepo.saveReadingProgress(chapterId, lastBlockIndex, totalBlocks)
+            } else {
+                wellnessRepo.saveReadingProgress(chapterId, lastBlockIndex, totalBlocks)
+            }
         }
     }
 
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch {
             prefsRepo.setLanguage(language)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("language" to language.name),
                 uiState.value.prefs.copy(language = language)
             )
@@ -420,7 +506,7 @@ class AppViewModel(
         val safe = sizeSp.coerceIn(13f, 24f)
         viewModelScope.launch {
             prefsRepo.setReaderFontSize(safe)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("readerFontSizeSp" to safe.toDouble()),
                 uiState.value.prefs.copy(readerFontSizeSp = safe)
             )
@@ -430,7 +516,7 @@ class AppViewModel(
     fun setReaderTheme(theme: ReaderThemeMode) {
         viewModelScope.launch {
             prefsRepo.setReaderTheme(theme)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("readerTheme" to theme.name),
                 uiState.value.prefs.copy(readerTheme = theme)
             )
@@ -440,7 +526,7 @@ class AppViewModel(
     fun setReaderUseSerif(useSerif: Boolean) {
         viewModelScope.launch {
             prefsRepo.setReaderUseSerif(useSerif)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("readerUseSerif" to useSerif),
                 uiState.value.prefs.copy(readerUseSerif = useSerif)
             )
@@ -450,7 +536,7 @@ class AppViewModel(
     fun setReaderLineSpacing(spacing: ReaderLineSpacing) {
         viewModelScope.launch {
             prefsRepo.setReaderLineSpacing(spacing)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("readerLineSpacing" to spacing.name),
                 uiState.value.prefs.copy(readerLineSpacing = spacing)
             )
@@ -462,14 +548,23 @@ class AppViewModel(
         val key = "w${weekNumber}_d${dayIndex}"
         val done = uiState.value.completedDayKeys.contains(key)
         viewModelScope.launch {
-            cloudRepo.setCompletedDay(key, weekNumber, dayIndex, !done)
+            if (cloudRepo != null) {
+                cloudRepo.setCompletedDay(key, weekNumber, dayIndex, !done)
+            } else {
+                wellnessRepo.toggleCompletedDay(weekNumber, dayIndex, done)
+            }
         }
     }
 
     fun addMeasurement(lengthCm: Float, girthCm: Float, note: String) {
         viewModelScope.launch {
-            val res = cloudRepo.addMeasurement(lengthCm, girthCm, note)
-            if (res.isSuccess) {
+            if (cloudRepo != null) {
+                val res = cloudRepo.addMeasurement(lengthCm, girthCm, note)
+                if (res.isSuccess) {
+                    _toastMessage.value = currentStrings().measurementSavedToast
+                }
+            } else {
+                wellnessRepo.addMeasurement(lengthCm, girthCm, note)
                 _toastMessage.value = currentStrings().measurementSavedToast
             }
         }
@@ -477,9 +572,16 @@ class AppViewModel(
 
     fun deleteMeasurement(id: String) {
         viewModelScope.launch {
-            val res = cloudRepo.deleteMeasurement(id)
-            if (res.isSuccess) {
-                _toastMessage.value = currentStrings().measurementDeletedToast
+            if (cloudRepo != null) {
+                val res = cloudRepo.deleteMeasurement(id)
+                if (res.isSuccess) {
+                    _toastMessage.value = currentStrings().measurementDeletedToast
+                }
+            } else {
+                id.toLongOrNull()?.let { localId ->
+                    wellnessRepo.deleteMeasurement(localId)
+                    _toastMessage.value = currentStrings().measurementDeletedToast
+                }
             }
         }
     }
@@ -488,7 +590,7 @@ class AppViewModel(
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             prefsRepo.setThemeMode(mode)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("themeMode" to mode.name),
                 uiState.value.prefs.copy(themeMode = mode)
             )
@@ -498,7 +600,7 @@ class AppViewModel(
     fun setSoundEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepo.setSoundEnabled(enabled)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("soundEnabled" to enabled),
                 uiState.value.prefs.copy(soundEnabled = enabled)
             )
@@ -508,7 +610,7 @@ class AppViewModel(
     fun setVibrationEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepo.setVibrationEnabled(enabled)
-            cloudRepo.updatePrefsField(
+            cloudRepo?.updatePrefsField(
                 mapOf("vibrationEnabled" to enabled),
                 uiState.value.prefs.copy(vibrationEnabled = enabled)
             )
@@ -518,8 +620,13 @@ class AppViewModel(
     fun resetAllData() {
         lastSavedProgress = null
         viewModelScope.launch {
-            val res = cloudRepo.clearAllUserData()
-            if (res.isSuccess) {
+            if (cloudRepo != null) {
+                val res = cloudRepo.clearAllUserData()
+                if (res.isSuccess) {
+                    _toastMessage.value = currentStrings().dataClearedToast
+                }
+            } else {
+                wellnessRepo.clearAllLocalData()
                 _toastMessage.value = currentStrings().dataClearedToast
             }
         }
@@ -626,7 +733,11 @@ class AppViewModel(
                 for (day in week.workoutDayIndices.sorted()) {
                     val key = "w${week.weekNumber}_d$day"
                     if (key !in existing) {
-                        cloudRepo.setCompletedDay(key, week.weekNumber, day, true)
+                        if (cloudRepo != null) {
+                            cloudRepo.setCompletedDay(key, week.weekNumber, day, true)
+                        } else {
+                            wellnessRepo.toggleCompletedDay(week.weekNumber, day, false)
+                        }
                         marked = week.weekNumber to day
                         break@outer
                     }
@@ -797,14 +908,22 @@ class AppViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             val db = AppDatabase.getInstance(application)
+            val prefsRepo = PreferencesRepository(application)
+            val bookRepo = BookRepository(application)
+            val isGuest = userId == GUEST_USER_ID
             return AppViewModel(
                 app = application,
                 currentUserId = userId,
-                prefsRepo = PreferencesRepository(application),
-                bookRepo = BookRepository(application),
-                cloudRepo = CloudSyncRepository(application),
+                prefsRepo = prefsRepo,
+                bookRepo = bookRepo,
+                wellnessRepo = WellnessRepository(db.wellnessDao(), prefsRepo, bookRepo),
+                cloudRepo = if (isGuest) null else CloudSyncRepository(application),
                 pdfRepo = PdfLibraryRepository(application, db.wellnessDao())
             ) as T
         }
+    }
+
+    companion object {
+        const val GUEST_USER_ID = "guest_local"
     }
 }

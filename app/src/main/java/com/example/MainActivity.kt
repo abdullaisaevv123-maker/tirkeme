@@ -25,6 +25,7 @@ import com.example.data.stringsFor
 import com.example.ui.AppViewModel
 import com.example.ui.MashyguuApp
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.onGoogleSignInClicked
 import com.example.ui.screens.signOutUser
 import com.example.ui.theme.MashyguuTheme
 import com.google.firebase.Firebase
@@ -41,10 +42,14 @@ class MainActivity : ComponentActivity() {
             val app = context.applicationContext as Application
             val prefsRepo = remember(app) { PreferencesRepository(app) }
             val localPrefs by prefsRepo.prefsFlow.collectAsStateWithLifecycle(initialValue = UserPrefs())
+            val guestModeEnabled by prefsRepo.guestModeFlow.collectAsStateWithLifecycle(initialValue = false)
             val scope = rememberCoroutineScope()
             val credentialManager = remember(context) { CredentialManager.create(context) }
 
             var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+            var isConnectingGoogle by remember { mutableStateOf(false) }
+            var connectGoogleError by remember { mutableStateOf<String?>(null) }
+
             DisposableEffect(Unit) {
                 val listener = FirebaseAuth.AuthStateListener { auth ->
                     currentUser = auth.currentUser
@@ -53,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { Firebase.auth.removeAuthStateListener(listener) }
             }
 
-            if (currentUser == null) {
+            if (currentUser == null && !guestModeEnabled) {
                 MashyguuTheme(themeMode = localPrefs.themeMode) {
                     CompositionLocalProvider(LocalAppStrings provides stringsFor(localPrefs.language)) {
                         AuthScreen(
@@ -62,32 +67,79 @@ class MainActivity : ComponentActivity() {
                                 scope.launch { prefsRepo.setLanguage(lang) }
                             },
                             onAuthSuccess = {
+                                scope.launch { prefsRepo.setGuestMode(false) }
                                 currentUser = Firebase.auth.currentUser
+                            },
+                            onContinueAsGuest = {
+                                connectGoogleError = null
+                                isConnectingGoogle = false
+                                scope.launch { prefsRepo.setGuestMode(true) }
                             }
                         )
                     }
                 }
             } else {
-                val user = currentUser!!
-                val uid = user.uid
+                val user = currentUser
+                val isGuest = user == null
+                val uid = user?.uid ?: AppViewModel.GUEST_USER_ID
                 key(uid) {
                     val vm: AppViewModel = viewModel(
                         key = uid,
                         factory = AppViewModel.Factory(app, uid)
                     )
                     val uiState by vm.uiState.collectAsStateWithLifecycle()
+                    val currentStrings = stringsFor(uiState.prefs.language)
                     MashyguuTheme(themeMode = uiState.prefs.themeMode) {
-                        CompositionLocalProvider(LocalAppStrings provides stringsFor(uiState.prefs.language)) {
+                        CompositionLocalProvider(LocalAppStrings provides currentStrings) {
                             MashyguuApp(
                                 viewModel = vm,
-                                userEmail = user.email.orEmpty(),
-                                userDisplayName = user.displayName.orEmpty(),
-                                onSignOut = {
-                                    signOutUser(
+                                userEmail = user?.email.orEmpty(),
+                                userDisplayName = user?.displayName.orEmpty(),
+                                isGuest = isGuest,
+                                isConnectingGoogle = isConnectingGoogle,
+                                connectGoogleError = connectGoogleError,
+                                onConnectGoogle = {
+                                    connectGoogleError = null
+                                    isConnectingGoogle = true
+                                    onGoogleSignInClicked(
+                                        context = context,
                                         credentialManager = credentialManager,
+                                        onAuthSuccess = {
+                                            isConnectingGoogle = false
+                                            connectGoogleError = null
+                                            scope.launch { prefsRepo.setGuestMode(false) }
+                                            currentUser = Firebase.auth.currentUser
+                                        },
+                                        onAuthError = { msg ->
+                                            isConnectingGoogle = false
+                                            connectGoogleError = msg.ifBlank { currentStrings.authErrorGeneric }
+                                        },
                                         scope = scope,
-                                        onComplete = { currentUser = null }
+                                        onAuthCancelled = { detail ->
+                                            isConnectingGoogle = false
+                                            connectGoogleError = if (detail.isNullOrBlank()) {
+                                                currentStrings.authCancelled
+                                            } else {
+                                                "${currentStrings.authCancelled} ($detail)"
+                                            }
+                                        }
                                     )
+                                },
+                                onSignOut = {
+                                    connectGoogleError = null
+                                    isConnectingGoogle = false
+                                    if (isGuest) {
+                                        scope.launch { prefsRepo.setGuestMode(false) }
+                                    } else {
+                                        signOutUser(
+                                            credentialManager = credentialManager,
+                                            scope = scope,
+                                            onComplete = {
+                                                scope.launch { prefsRepo.setGuestMode(false) }
+                                                currentUser = null
+                                            }
+                                        )
+                                    }
                                 }
                             )
                         }

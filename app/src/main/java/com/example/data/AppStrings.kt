@@ -20,6 +20,8 @@ data class AppStrings(
     val authPrivacyHint: String,
     val authErrorGeneric: String,
     val authCancelled: String,
+    val authGuestButton: String,
+    val authGuestNote: String,
 
     // Common
     val close: String,
@@ -181,7 +183,13 @@ data class AppStrings(
     val clearDataBtn: String,
     val clearDataDialogTitle: String,
     val clearDataDialogBody: String,
-    val dataClearedToast: String
+    val dataClearedToast: String,
+    val guestModeLabel: String,
+    val guestLocalNote: String,
+    val connectGoogleBtn: String,
+    val backToSignInBtn: String,
+    val guestPrivacyCardText: String,
+    val guestLinkedToast: String
 )
 
 val LocalAppStrings = staticCompositionLocalOf { KyStrings }
@@ -207,6 +215,8 @@ val KyStrings = AppStrings(
     authPrivacyHint = "Сиз кошкон PDF китептер жана сүрөттөр булутка жүктөлбөйт — телефонуңузда гана купуя сакталат.",
     authErrorGeneric = "Кирүү мүмкүн болгон жок. Кайра аракет кылыңыз.",
     authCancelled = "Кирүү токтотулду.",
+    authGuestButton = "Конок катары кирүү",
+    authGuestNote = "Конок режиминде маалыматтар телефонуңузда гана сакталат. Каалаган убакта Тууралоолордон Google аккаунт туташтыра аласыз.",
     close = "Жабуу",
     back = "Артка",
     understood = "Түшүндүм",
@@ -366,7 +376,13 @@ val KyStrings = AppStrings(
     clearDataBtn = "Аккаунттагы маалыматты тазалоо",
     clearDataDialogTitle = "Маалыматты өчүрүү",
     clearDataDialogBody = "График белгилери, өлчөө күндөлүгү жана китеп кыстырмалары өчүрүлөт. PDF файлдарыңыз ордунда калат. Улантасызбы?",
-    dataClearedToast = "Маалымат тазаланды"
+    dataClearedToast = "Маалымат тазаланды",
+    guestModeLabel = "Конок режими",
+    guestLocalNote = "Маалыматтар ушул телефондо гана сакталат",
+    connectGoogleBtn = "Google аккаунт туташтыруу",
+    backToSignInBtn = "Кирүү экраны",
+    guestPrivacyCardText = "Конок режиминде баары телефонуңузда гана купуя сакталат. Каалаган убакта Google аккаунт туташтырып, маалыматтарды булутка көчүрө аласыз.",
+    guestLinkedToast = "Google аккаунт туташтырылды ✓"
 )
 
 val RuStrings = AppStrings(
@@ -384,6 +400,8 @@ val RuStrings = AppStrings(
     authPrivacyHint = "Ваши загруженные PDF-книги с изображениями не отправляются в облако — они хранятся только на вашем телефоне.",
     authErrorGeneric = "Не удалось войти. Попробуйте снова.",
     authCancelled = "Вход отменён.",
+    authGuestButton = "Войти как гость",
+    authGuestNote = "В гостевом режиме данные сохраняются только на телефоне. Подключить Google можно в любой момент в Настройках.",
     close = "Закрыть",
     back = "Назад",
     understood = "Понятно",
@@ -543,7 +561,13 @@ val RuStrings = AppStrings(
     clearDataBtn = "Очистить данные аккаунта",
     clearDataDialogTitle = "Удалить данные",
     clearDataDialogBody = "Отметки графика, дневник замеров и закладки глав будут удалены. Ваши PDF-файлы останутся. Продолжить?",
-    dataClearedToast = "Данные очищены"
+    dataClearedToast = "Данные очищены",
+    guestModeLabel = "Гостевой режим",
+    guestLocalNote = "Данные хранятся только на этом телефоне",
+    connectGoogleBtn = "Подключить Google аккаунт",
+    backToSignInBtn = "Экран входа",
+    guestPrivacyCardText = "В гостевом режиме все данные хранятся только на телефоне. Подключите Google аккаунт в любой момент, чтобы перенести их в облако.",
+    guestLinkedToast = "Google аккаунт подключён ✓"
 )
 
 val UzStrings = AppStrings(
@@ -561,6 +585,8 @@ val UzStrings = AppStrings(
     authPrivacyHint = "Siz qo'shgan rasmli PDF kitoblar bulutga yuklanmaydi — faqat telefoningizda maxfiy saqlanadi.",
     authErrorGeneric = "Kirib bo'lmadi. Qaytadan urinib ko'ring.",
     authCancelled = "Kirish bekor qilindi.",
+    authGuestButton = "Mehmon sifatida kirish",
+    authGuestNote = "Mehmon rejimida ma'lumotlar faqat telefoningizda saqlanadi. Istalgan vaqtda Sozlamalardan Google akkaunt ulashingiz mumkin.",
     close = "Yopish",
     back = "Orqaga",
     understood = "Tushunarli",
@@ -720,5 +746,11 @@ val UzStrings = AppStrings(
     clearDataBtn = "Akkaunt ma'lumotlarini tozalash",
     clearDataDialogTitle = "Ma'lumotlarni o'chirish",
     clearDataDialogBody = "Grafik belgilari, o'lchov kundaligi va bob xatcho'plari o'chiriladi. PDF fayllaringiz saqlanib qoladi. Davom etasizmi?",
-    dataClearedToast = "Ma'lumotlar tozalandi"
+    dataClearedToast = "Ma'lumotlar tozalandi",
+    guestModeLabel = "Mehmon rejimi",
+    guestLocalNote = "Ma'lumotlar faqat shu telefonda saqlanadi",
+    connectGoogleBtn = "Google akkaunt ulash",
+    backToSignInBtn = "Kirish ekrani",
+    guestPrivacyCardText = "Mehmon rejimida barcha ma'lumotlar faqat telefonda saqlanadi. Istalgan vaqtda Google akkaunt ulab, bulutga ko'chirishingiz mumkin.",
+    guestLinkedToast = "Google akkaunt ulandi ✓"
 )
