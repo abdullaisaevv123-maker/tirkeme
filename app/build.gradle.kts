@@ -19,6 +19,19 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    val safeCommitSha = (System.getenv("GITHUB_SHA") ?: "")
+      .filter { it.isLetterOrDigit() }
+      .take(7)
+    val safeBuildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "")
+      .toIntOrNull() ?: 0
+    val safeGithubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "")
+      .trim()
+      .takeIf { Regex("^[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+$").matches(it) }
+      ?: ""
+    buildConfigField("String", "BUILD_COMMIT_SHA", "\"$safeCommitSha\"")
+    buildConfigField("int", "BUILD_NUMBER", "$safeBuildNumber")
+    buildConfigField("String", "DEFAULT_GITHUB_REPO", "\"$safeGithubRepo\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

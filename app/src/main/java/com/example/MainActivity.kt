@@ -1,12 +1,15 @@
 package com.example
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,10 +24,14 @@ import com.example.data.AppLanguage
 import com.example.data.CloudSyncRepository
 import com.example.data.LocalAppStrings
 import com.example.data.PreferencesRepository
+import com.example.data.ReleaseInfo
+import com.example.data.UpdateCheckResult
+import com.example.data.UpdateChecker
 import com.example.data.UserPrefs
 import com.example.data.stringsFor
 import com.example.ui.AppViewModel
 import com.example.ui.MashyguuApp
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.onGoogleSignInClicked
 import com.example.ui.screens.signOutUser
@@ -32,6 +39,7 @@ import com.example.ui.theme.MashyguuTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -48,9 +56,20 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val credentialManager = remember(context) { CredentialManager.create(context) }
 
+            val defaultGithubRepoUrl = remember {
+                UpdateChecker.buildRepoUrlFromSlug(BuildConfig.DEFAULT_GITHUB_REPO).orEmpty()
+            }
+            val effectiveRepoUrl = githubRepoUrl.ifBlank { defaultGithubRepoUrl }
+
             var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
             var isConnectingGoogle by remember { mutableStateOf(false) }
             var connectGoogleError by remember { mutableStateOf<String?>(null) }
+
+            var pendingUpdateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+            var autoCheckedRepo by remember { mutableStateOf<String?>(null) }
+            var isCheckingUpdates by remember { mutableStateOf(false) }
+            var updateStatusMessage by remember { mutableStateOf<String?>(null) }
+            var updateStatusIsError by remember { mutableStateOf(false) }
 
             DisposableEffect(Unit) {
                 val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -58,6 +77,60 @@ class MainActivity : ComponentActivity() {
                 }
                 Firebase.auth.addAuthStateListener(listener)
                 onDispose { Firebase.auth.removeAuthStateListener(listener) }
+            }
+
+            LaunchedEffect(effectiveRepoUrl) {
+                if (effectiveRepoUrl.isBlank() || autoCheckedRepo == effectiveRepoUrl) return@LaunchedEffect
+                autoCheckedRepo = effectiveRepoUrl
+                val dismissedKey = prefsRepo.dismissedUpdateKeyFlow.first()
+                when (val result = UpdateChecker.checkForUpdate(
+                    repoUrl = effectiveRepoUrl,
+                    currentBuildNumber = BuildConfig.BUILD_NUMBER,
+                    currentCommitSha = BuildConfig.BUILD_COMMIT_SHA
+                )) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        if (result.release.uniqueKey != dismissedKey) {
+                            pendingUpdateRelease = result.release
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+
+            val triggerManualUpdateCheck: (String) -> Unit = { repoUrl ->
+                val activeStrings = stringsFor(localPrefs.language)
+                if (!isCheckingUpdates) {
+                    isCheckingUpdates = true
+                    updateStatusMessage = null
+                    updateStatusIsError = false
+                    scope.launch {
+                        val result = UpdateChecker.checkForUpdate(
+                            repoUrl = repoUrl,
+                            currentBuildNumber = BuildConfig.BUILD_NUMBER,
+                            currentCommitSha = BuildConfig.BUILD_COMMIT_SHA
+                        )
+                        isCheckingUpdates = false
+                        when (result) {
+                            is UpdateCheckResult.UpdateAvailable -> {
+                                pendingUpdateRelease = result.release
+                                updateStatusMessage = activeStrings.updateAvailableTitle
+                                updateStatusIsError = false
+                            }
+                            is UpdateCheckResult.UpToDate -> {
+                                updateStatusMessage = activeStrings.upToDateText
+                                updateStatusIsError = false
+                            }
+                            UpdateCheckResult.MissingRepo -> {
+                                updateStatusMessage = activeStrings.invalidGithubUrlError
+                                updateStatusIsError = true
+                            }
+                            is UpdateCheckResult.Error -> {
+                                updateStatusMessage = activeStrings.updateCheckFailed
+                                updateStatusIsError = true
+                            }
+                        }
+                    }
+                }
             }
 
             if (currentUser == null && !guestModeEnabled) {
@@ -78,6 +151,21 @@ class MainActivity : ComponentActivity() {
                                 scope.launch { prefsRepo.setGuestMode(true) }
                             }
                         )
+                        pendingUpdateRelease?.let { release ->
+                            UpdateAvailableDialog(
+                                release = release,
+                                onUpdateNow = {
+                                    pendingUpdateRelease = null
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)))
+                                    }
+                                },
+                                onLater = {
+                                    pendingUpdateRelease = null
+                                    scope.launch { prefsRepo.setDismissedUpdateKey(release.uniqueKey) }
+                                }
+                            )
+                        }
                     }
                 }
             } else {
@@ -103,10 +191,14 @@ class MainActivity : ComponentActivity() {
                                 isGuest = isGuest,
                                 isConnectingGoogle = isConnectingGoogle,
                                 connectGoogleError = connectGoogleError,
-                                githubRepoUrl = githubRepoUrl,
+                                githubRepoUrl = effectiveRepoUrl,
                                 onSaveGithubRepoUrl = { url ->
                                     scope.launch { prefsRepo.setGithubRepoUrl(url) }
                                 },
+                                isCheckingUpdates = isCheckingUpdates,
+                                updateStatusMessage = updateStatusMessage,
+                                updateStatusIsError = updateStatusIsError,
+                                onCheckUpdatesNow = triggerManualUpdateCheck,
                                 onConnectGoogle = {
                                     connectGoogleError = null
                                     isConnectingGoogle = true
@@ -151,6 +243,21 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             )
+                            pendingUpdateRelease?.let { release ->
+                                UpdateAvailableDialog(
+                                    release = release,
+                                    onUpdateNow = {
+                                        pendingUpdateRelease = null
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)))
+                                        }
+                                    },
+                                    onLater = {
+                                        pendingUpdateRelease = null
+                                        scope.launch { prefsRepo.setDismissedUpdateKey(release.uniqueKey) }
+                                    }
+                                )
+                            }
                         }
                     }
                 }

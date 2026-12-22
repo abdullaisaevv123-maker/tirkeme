@@ -60,6 +60,10 @@ fun MashyguuApp(
     onConnectGoogle: () -> Unit = {},
     githubRepoUrl: String = "",
     onSaveGithubRepoUrl: (String) -> Unit = {},
+    isCheckingUpdates: Boolean = false,
+    updateStatusMessage: String? = null,
+    updateStatusIsError: Boolean = false,
+    onCheckUpdatesNow: (String) -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -260,6 +264,10 @@ fun MashyguuApp(
                 onConnectGoogle = onConnectGoogle,
                 githubRepoUrl = githubRepoUrl,
                 onSaveGithubRepoUrl = onSaveGithubRepoUrl,
+                isCheckingUpdates = isCheckingUpdates,
+                updateStatusMessage = updateStatusMessage,
+                updateStatusIsError = updateStatusIsError,
+                onCheckUpdatesNow = onCheckUpdatesNow,
                 onLanguageChange = { viewModel.setLanguage(it) },
                 onThemeChange = { viewModel.setThemeMode(it) },
                 onSoundChange = { viewModel.setSoundEnabled(it) },

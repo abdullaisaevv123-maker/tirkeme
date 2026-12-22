@@ -28,6 +28,7 @@ class PreferencesRepository(private val context: Context) {
         val DISCLAIMER_ACCEPTED = booleanPreferencesKey("disclaimer_accepted")
         val GUEST_MODE_ENABLED = booleanPreferencesKey("guest_mode_enabled")
         val GITHUB_REPO_URL = stringPreferencesKey("github_repo_url")
+        val DISMISSED_UPDATE_KEY = stringPreferencesKey("dismissed_update_key")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -51,6 +52,10 @@ class PreferencesRepository(private val context: Context) {
 
     val githubRepoUrlFlow: Flow<String> = context.dataStore.data.map { p ->
         p[Keys.GITHUB_REPO_URL].orEmpty()
+    }
+
+    val dismissedUpdateKeyFlow: Flow<String> = context.dataStore.data.map { p ->
+        p[Keys.DISMISSED_UPDATE_KEY].orEmpty()
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -99,5 +104,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setGithubRepoUrl(url: String) {
         context.dataStore.edit { it[Keys.GITHUB_REPO_URL] = url.trim() }
+    }
+
+    suspend fun setDismissedUpdateKey(key: String) {
+        context.dataStore.edit { it[Keys.DISMISSED_UPDATE_KEY] = key.trim() }
     }
 }

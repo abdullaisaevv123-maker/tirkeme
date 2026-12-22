@@ -23,10 +23,12 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.OutlinedTextField
 import com.example.BuildConfig
+import com.example.data.UpdateChecker
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -263,6 +265,10 @@ fun SettingsSheet(
     onConnectGoogle: () -> Unit = {},
     githubRepoUrl: String = "",
     onSaveGithubRepoUrl: (String) -> Unit = {},
+    isCheckingUpdates: Boolean = false,
+    updateStatusMessage: String? = null,
+    updateStatusIsError: Boolean = false,
+    onCheckUpdatesNow: (String) -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onSoundChange: (Boolean) -> Unit,
@@ -533,7 +539,12 @@ fun SettingsSheet(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                PillBadge(text = s.appVersionLabel(BuildConfig.VERSION_NAME))
+                val versionBadge = if (BuildConfig.BUILD_NUMBER > 0) {
+                    "${s.appVersionLabel(BuildConfig.VERSION_NAME)} • #${BuildConfig.BUILD_NUMBER}"
+                } else {
+                    s.appVersionLabel(BuildConfig.VERSION_NAME)
+                }
+                PillBadge(text = versionBadge)
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -559,9 +570,51 @@ fun SettingsSheet(
                     .testTag("settings_github_url_input")
             )
             Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    val target = UpdateChecker.normalizeGithubReleasesUrl(repoUrlInput)
+                    if (target == null) {
+                        repoUrlError = true
+                    } else {
+                        repoUrlError = false
+                        val clean = repoUrlInput.trim()
+                        onSaveGithubRepoUrl(clean)
+                        onCheckUpdatesNow(clean)
+                    }
+                },
+                enabled = !isCheckingUpdates,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_check_updates_button")
+            ) {
+                if (isCheckingUpdates) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(s.checkingUpdates, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(s.checkUpdatesBtn, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (!updateStatusMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = updateStatusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (updateStatusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
-                    val target = normalizeGithubReleasesUrl(repoUrlInput)
+                    val target = UpdateChecker.normalizeGithubReleasesUrl(repoUrlInput)
                     if (target == null) {
                         repoUrlError = true
                     } else {
@@ -647,19 +700,4 @@ fun SettingsSheet(
             }
         )
     }
-}
-
-private fun normalizeGithubReleasesUrl(raw: String): String? {
-    val trimmed = raw.trim().trimEnd('/')
-    if (trimmed.isEmpty()) return null
-    val uri = Uri.parse(trimmed)
-    val host = uri.host?.lowercase() ?: return null
-    if (uri.scheme?.lowercase() != "https") return null
-    if (host != "github.com" && host != "www.github.com") return null
-    val segments = uri.pathSegments
-    if (segments.size < 2) return null
-    val owner = segments[0]
-    val repo = segments[1].removeSuffix(".git")
-    if (owner.isBlank() || repo.isBlank()) return null
-    return "https://github.com/$owner/$repo/releases/latest"
 }

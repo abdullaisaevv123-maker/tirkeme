@@ -212,7 +212,16 @@ data class AppStrings(
     val sharedBookSavedToast: String,
     val sharedBookDeletedToast: String,
     val sharedBookDeleteTitle: String,
-    val sharedBookDeleteBody: (String) -> String
+    val sharedBookDeleteBody: (String) -> String,
+    val updateAvailableTitle: String,
+    val updateAvailableBody: String,
+    val updateNowBtn: String,
+    val updateLaterBtn: String,
+    val checkUpdatesBtn: String,
+    val checkingUpdates: String,
+    val upToDateText: String,
+    val updateCheckFailed: String,
+    val updateBuildLabel: (Int) -> String
 )
 
 val LocalAppStrings = staticCompositionLocalOf { KyStrings }
@@ -428,7 +437,16 @@ val KyStrings = AppStrings(
     sharedBookSavedToast = "Китеп баарына жарыяланды ✓",
     sharedBookDeletedToast = "Китеп өчүрүлдү",
     sharedBookDeleteTitle = "Жалпы китепти өчүрүү",
-    sharedBookDeleteBody = { t -> "«$t» китеби баарынан өчүрүлөт. Улантасызбы?" }
+    sharedBookDeleteBody = { t -> "«$t» китеби баарынан өчүрүлөт. Улантасызбы?" },
+    updateAvailableTitle = "Жаңы версия чыкты",
+    updateAvailableBody = "GitHub'да тиркеменин жаңы версиясы даяр. Жаңылоо баскычын басып, акыркы APK'ны жүктөп орнотуңуз.",
+    updateNowBtn = "Жаңылоо",
+    updateLaterBtn = "Кийинчерээк",
+    checkUpdatesBtn = "Жаңыртууну текшерүү",
+    checkingUpdates = "Текшерилүүдө…",
+    upToDateText = "Сизде акыркы версия орнотулган ✓",
+    updateCheckFailed = "Текшерүү мүмкүн болгон жок. Интернетти же GitHub шилтемесин текшериңиз.",
+    updateBuildLabel = { n -> "Чогултум #$n" }
 )
 
 val RuStrings = AppStrings(
@@ -636,7 +654,16 @@ val RuStrings = AppStrings(
     sharedBookSavedToast = "Книга опубликована для всех ✓",
     sharedBookDeletedToast = "Книга удалена",
     sharedBookDeleteTitle = "Удалить общую книгу",
-    sharedBookDeleteBody = { t -> "Книга «$t» будет удалена для всех. Продолжить?" }
+    sharedBookDeleteBody = { t -> "Книга «$t» будет удалена для всех. Продолжить?" },
+    updateAvailableTitle = "Доступна новая версия",
+    updateAvailableBody = "На GitHub готова обновлённая версия приложения. Нажмите «Обновить», чтобы открыть и скачать свежий APK.",
+    updateNowBtn = "Обновить",
+    updateLaterBtn = "Позже",
+    checkUpdatesBtn = "Проверить обновления",
+    checkingUpdates = "Проверка…",
+    upToDateText = "Установлена последняя версия ✓",
+    updateCheckFailed = "Не удалось проверить. Проверьте интернет или ссылку GitHub.",
+    updateBuildLabel = { n -> "Сборка #$n" }
 )
 
 val UzStrings = AppStrings(
@@ -844,5 +871,14 @@ val UzStrings = AppStrings(
     sharedBookSavedToast = "Kitob barchaga e'lon qilindi ✓",
     sharedBookDeletedToast = "Kitob o'chirildi",
     sharedBookDeleteTitle = "Umumiy kitobni o'chirish",
-    sharedBookDeleteBody = { t -> "«$t» kitobi hammadan o'chiriladi. Davom etasizmi?" }
+    sharedBookDeleteBody = { t -> "«$t» kitobi hammadan o'chiriladi. Davom etasizmi?" },
+    updateAvailableTitle = "Yangi versiya chiqdi",
+    updateAvailableBody = "GitHub'da ilovaning yangi versiyasi tayyor. «Yangilash» tugmasini bosib, so'nggi APK'ni yuklab o'rnating.",
+    updateNowBtn = "Yangilash",
+    updateLaterBtn = "Keyinroq",
+    checkUpdatesBtn = "Yangilanishni tekshirish",
+    checkingUpdates = "Tekshirilmoqda…",
+    upToDateText = "Sizda eng so'nggi versiya o'rnatilgan ✓",
+    updateCheckFailed = "Tekshirib bo'lmadi. Internet yoki GitHub havolasini tekshiring.",
+    updateBuildLabel = { n -> "Yig'ish #$n" }
 )
