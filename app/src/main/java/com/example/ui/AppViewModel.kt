@@ -21,6 +21,7 @@ import com.example.data.BookRepository
 import com.example.data.BreathingPhase
 import com.example.data.ChapterSearchResult
 import com.example.data.CloudSyncRepository
+import com.example.data.FsSharedBook
 import com.example.data.GuideTopicId
 import com.example.data.LocalizedContent
 import com.example.data.MeasurementItem
@@ -69,6 +70,8 @@ data class MainUiState(
     val bookmarkedChapterIds: Set<String> = emptySet(),
     val readingProgress: Map<String, ReadingProgressItem> = emptyMap(),
     val userPdfs: List<UserPdfEntity> = emptyList(),
+    val sharedBooks: List<FsSharedBook> = emptyList(),
+    val isAdmin: Boolean = false,
     val isImportingPdf: Boolean = false,
     val openPdfId: String? = null,
     val chapters: List<BookChapter> = emptyList(),
@@ -86,6 +89,7 @@ data class MainUiState(
 class AppViewModel(
     private val app: Application,
     private val currentUserId: String,
+    private val isAdminUser: Boolean,
     private val prefsRepo: PreferencesRepository,
     private val bookRepo: BookRepository,
     private val wellnessRepo: WellnessRepository,
@@ -206,6 +210,12 @@ class AppViewModel(
         }
     }
 
+    private val safeSharedBooks = cloudRepo?.observeSharedBooks(currentUserId)
+        ?.catch { e ->
+            if (isPureCancellation(e)) throw e
+            emit(emptyList())
+        } ?: flowOf(emptyList())
+
     private val mergedPrefsFlow = combine(
         prefsRepo.prefsFlow,
         safeCloudPrefs
@@ -262,9 +272,10 @@ class AppViewModel(
             _openReaderChapterId,
             _openPdfId,
             _isImportingPdf,
-            pdfRepo.pdfsFlow
-        ) { readerId, pdfId, importing, pdfs ->
-            PdfBundle(readerId, pdfId, importing, pdfs)
+            pdfRepo.pdfsFlow,
+            safeSharedBooks
+        ) { readerId, pdfId, importing, pdfs, sharedBooks ->
+            PdfBundle(readerId, pdfId, importing, pdfs, sharedBooks)
         },
         combine(
             _isTimerOpen,
@@ -284,6 +295,8 @@ class AppViewModel(
             bookmarkedChapterIds = cloud.bookmarkIds,
             readingProgress = cloud.progressMap,
             userPdfs = pdfs.pdfs,
+            sharedBooks = pdfs.sharedBooks,
+            isAdmin = isAdminUser,
             isImportingPdf = pdfs.importing,
             openPdfId = pdfs.openPdfId,
             chapters = bookUi.chapters,
@@ -300,7 +313,7 @@ class AppViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = MainUiState(userId = currentUserId)
+        initialValue = MainUiState(userId = currentUserId, isAdmin = isAdminUser)
     )
 
     init {
@@ -430,10 +443,35 @@ class AppViewModel(
     }
 
     fun deletePdf(pdf: UserPdfEntity) {
+        if (!isAdminUser) return
         viewModelScope.launch {
             if (_openPdfId.value == pdf.id) _openPdfId.value = null
             pdfRepo.deletePdf(pdf)
             _toastMessage.value = currentStrings().pdfDeletedToast
+        }
+    }
+
+    fun addSharedBook(title: String, pdfUrl: String, description: String) {
+        val remote = cloudRepo ?: return
+        if (!isAdminUser) return
+        viewModelScope.launch {
+            val res = remote.addSharedBook(title, pdfUrl, description)
+            if (res.isSuccess) {
+                _toastMessage.value = currentStrings().sharedBookSavedToast
+            } else {
+                _toastMessage.value = res.exceptionOrNull()?.localizedMessage ?: currentStrings().sharedBookUrlError
+            }
+        }
+    }
+
+    fun deleteSharedBook(bookId: String) {
+        val remote = cloudRepo ?: return
+        if (!isAdminUser) return
+        viewModelScope.launch {
+            val res = remote.deleteSharedBook(bookId)
+            if (res.isSuccess) {
+                _toastMessage.value = currentStrings().sharedBookDeletedToast
+            }
         }
     }
 
@@ -891,7 +929,8 @@ class AppViewModel(
         val openChapterId: String?,
         val openPdfId: String?,
         val importing: Boolean,
-        val pdfs: List<UserPdfEntity>
+        val pdfs: List<UserPdfEntity>,
+        val sharedBooks: List<FsSharedBook>
     )
 
     private data class OverlayBundle(
@@ -903,7 +942,8 @@ class AppViewModel(
 
     class Factory(
         private val application: Application,
-        private val userId: String
+        private val userId: String,
+        private val isAdmin: Boolean = false
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -914,6 +954,7 @@ class AppViewModel(
             return AppViewModel(
                 app = application,
                 currentUserId = userId,
+                isAdminUser = !isGuest && isAdmin,
                 prefsRepo = prefsRepo,
                 bookRepo = bookRepo,
                 wellnessRepo = WellnessRepository(db.wellnessDao(), prefsRepo, bookRepo),

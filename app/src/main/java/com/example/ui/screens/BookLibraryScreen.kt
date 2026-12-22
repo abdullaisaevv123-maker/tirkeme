@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,10 +26,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UploadFile
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BookChapter
+import com.example.data.FsSharedBook
 import com.example.data.LocalAppStrings
 import com.example.data.ReadingProgressItem
 import com.example.data.UserPdfEntity
@@ -81,10 +86,13 @@ import java.io.File
 @Composable
 fun BookLibraryScreen(
     uiState: MainUiState,
+    isGuest: Boolean = false,
     thumbFileProvider: (String) -> File?,
     onImportPdf: (Uri) -> Unit,
     onOpenPdf: (String) -> Unit,
     onDeletePdf: (UserPdfEntity) -> Unit,
+    onAddSharedBook: (String, String, String) -> Unit = { _, _, _ -> },
+    onDeleteSharedBook: (String) -> Unit = {},
     onSearchChange: (String) -> Unit,
     onFilterChange: (Boolean) -> Unit,
     onOpenChapter: (String) -> Unit,
@@ -92,7 +100,10 @@ fun BookLibraryScreen(
     contentPadding: PaddingValues
 ) {
     val s = LocalAppStrings.current
+    val context = LocalContext.current
     var pdfPendingDelete by remember { mutableStateOf<UserPdfEntity?>(null) }
+    var sharedPendingDelete by remember { mutableStateOf<FsSharedBook?>(null) }
+    var showAddSharedDialog by remember { mutableStateOf(false) }
 
     // Zero-permission Android Storage Access Framework document picker for PDFs
     val pdfPickerLauncher = rememberLauncherForActivityResult(
@@ -130,7 +141,7 @@ fun BookLibraryScreen(
             )
         }
 
-        // User PDF Books Section
+        // Shared PDF Books Section (visible to everyone; add/delete ONLY for verified admin)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -138,45 +149,43 @@ fun BookLibraryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            s.sharedBooksTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        if (uiState.isAdmin) {
+                            PillBadge(text = s.adminBadge)
+                        }
+                    }
                     Text(
-                        s.pdfSectionTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        s.pdfSectionSubtitle,
+                        s.sharedBooksSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(Modifier.width(10.dp))
-                Button(
-                    onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                    enabled = !uiState.isImportingPdf,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("pdf_upload_button")
-                ) {
-                    if (uiState.isImportingPdf) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                if (uiState.isAdmin) {
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = { showAddSharedDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("shared_pdf_add_button")
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.addSharedBookBtn, maxLines = 1)
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (uiState.isImportingPdf) s.pdfImporting else s.pdfUploadBtn,
-                        maxLines = 1
-                    )
                 }
             }
         }
 
-        if (uiState.userPdfs.isEmpty()) {
+        if (isGuest) {
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -190,35 +199,151 @@ fun BookLibraryScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                             modifier = Modifier.size(48.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Outlined.PictureAsPdf,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            s.pdfEmptyHint,
+                            s.sharedBooksGuestHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
+        } else if (uiState.sharedBooks.isEmpty()) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        s.sharedBooksEmpty,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
         } else {
-            items(uiState.userPdfs, key = { "pdf_${it.id}" }) { pdf ->
-                val thumbFile = remember(pdf.id, pdf.thumbFileName) { thumbFileProvider(pdf.thumbFileName) }
-                PdfBookCard(
-                    pdf = pdf,
-                    thumbFile = thumbFile,
-                    onOpen = { onOpenPdf(pdf.id) },
-                    onDeleteRequest = { pdfPendingDelete = pdf }
+            items(uiState.sharedBooks, key = { "shared_${it.id}" }) { book ->
+                SharedBookCard(
+                    book = book,
+                    isAdmin = uiState.isAdmin,
+                    onOpen = {
+                        val trimmed = book.pdfUrl.trim()
+                        val uri = runCatching { Uri.parse(trimmed) }.getOrNull()
+                        if (uri != null && uri.scheme?.lowercase() == "https") {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        }
+                    },
+                    onDeleteRequest = { sharedPendingDelete = book }
                 )
+            }
+        }
+
+        // Private on-device PDF section (upload/delete strictly visible ONLY to verified admin)
+        if (uiState.isAdmin) {
+            item {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            s.pdfSectionTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            s.pdfSectionSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                        enabled = !uiState.isImportingPdf,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("pdf_upload_button")
+                    ) {
+                        if (uiState.isImportingPdf) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (uiState.isImportingPdf) s.pdfImporting else s.pdfUploadBtn,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (uiState.userPdfs.isEmpty()) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Outlined.PictureAsPdf,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                s.pdfEmptyHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(uiState.userPdfs, key = { "pdf_${it.id}" }) { pdf ->
+                    val thumbFile = remember(pdf.id, pdf.thumbFileName) { thumbFileProvider(pdf.thumbFileName) }
+                    PdfBookCard(
+                        pdf = pdf,
+                        thumbFile = thumbFile,
+                        onOpen = { onOpenPdf(pdf.id) },
+                        onDeleteRequest = { pdfPendingDelete = pdf }
+                    )
+                }
             }
         }
 
@@ -459,6 +584,211 @@ fun BookLibraryScreen(
             }
         )
     }
+
+    sharedPendingDelete?.let { book ->
+        AlertDialog(
+            onDismissRequest = { sharedPendingDelete = null },
+            title = { Text(s.sharedBookDeleteTitle) },
+            text = { Text(s.sharedBookDeleteBody(book.title)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSharedBook(book.id)
+                        sharedPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("shared_pdf_confirm_delete_button")
+                ) {
+                    Text(s.delete)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sharedPendingDelete = null }) {
+                    Text(s.cancel)
+                }
+            }
+        )
+    }
+
+    if (showAddSharedDialog && uiState.isAdmin) {
+        AddSharedBookDialog(
+            onDismiss = { showAddSharedDialog = false },
+            onSave = { title, url, desc ->
+                onAddSharedBook(title, url, desc)
+                showAddSharedDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun SharedBookCard(
+    book: FsSharedBook,
+    isAdmin: Boolean,
+    onOpen: () -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    Card(
+        onClick = onOpen,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("shared_book_card_${book.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Outlined.PictureAsPdf,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    book.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (book.description.isNotBlank()) {
+                    Text(
+                        book.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            IconButton(
+                onClick = onOpen,
+                modifier = Modifier.testTag("shared_book_open_${book.id}")
+            ) {
+                Icon(
+                    Icons.Outlined.OpenInBrowser,
+                    contentDescription = s.open,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (isAdmin) {
+                IconButton(
+                    onClick = onDeleteRequest,
+                    modifier = Modifier.testTag("shared_book_delete_${book.id}")
+                ) {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = s.delete,
+                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddSharedBookDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    val s = LocalAppStrings.current
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var desc by remember { mutableStateOf("") }
+    var titleError by remember { mutableStateOf(false) }
+    var urlError by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.addSharedBookTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    s.sharedBookUrlHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = {
+                        title = it
+                        titleError = false
+                    },
+                    label = { Text(s.sharedBookTitleLabel) },
+                    singleLine = true,
+                    isError = titleError,
+                    supportingText = if (titleError) ({ Text(s.sharedBookTitleError) }) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shared_book_title_input")
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        urlError = false
+                    },
+                    label = { Text(s.sharedBookUrlLabel) },
+                    singleLine = true,
+                    isError = urlError,
+                    supportingText = if (urlError) ({ Text(s.sharedBookUrlError) }) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shared_book_url_input")
+                )
+                OutlinedTextField(
+                    value = desc,
+                    onValueChange = { desc = it.take(300) },
+                    label = { Text(s.sharedBookDescLabel) },
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shared_book_desc_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanTitle = title.trim()
+                    val cleanUrl = url.trim()
+                    val badTitle = cleanTitle.isEmpty()
+                    val parsed = runCatching { Uri.parse(cleanUrl) }.getOrNull()
+                    val badUrl = parsed == null ||
+                        parsed.scheme?.lowercase() != "https" ||
+                        parsed.host.isNullOrBlank()
+                    titleError = badTitle
+                    urlError = badUrl
+                    if (!badTitle && !badUrl) {
+                        onSave(cleanTitle, cleanUrl, desc.trim())
+                    }
+                },
+                modifier = Modifier.testTag("shared_book_save_button")
+            ) {
+                Text(s.save)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.cancel)
+            }
+        }
+    )
 }
 
 @Composable

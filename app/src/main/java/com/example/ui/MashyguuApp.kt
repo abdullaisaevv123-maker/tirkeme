@@ -58,6 +58,8 @@ fun MashyguuApp(
     isConnectingGoogle: Boolean = false,
     connectGoogleError: String? = null,
     onConnectGoogle: () -> Unit = {},
+    githubRepoUrl: String = "",
+    onSaveGithubRepoUrl: (String) -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -208,10 +210,13 @@ fun MashyguuApp(
 
                             AppTab.BOOK -> BookLibraryScreen(
                                 uiState = uiState,
+                                isGuest = isGuest,
                                 thumbFileProvider = { viewModel.getPdfThumbFile(it) },
                                 onImportPdf = { viewModel.importPdf(it) },
                                 onOpenPdf = { viewModel.openPdf(it) },
                                 onDeletePdf = { viewModel.deletePdf(it) },
+                                onAddSharedBook = { title, url, desc -> viewModel.addSharedBook(title, url, desc) },
+                                onDeleteSharedBook = { bookId -> viewModel.deleteSharedBook(bookId) },
                                 onSearchChange = { viewModel.updateSearchQuery(it) },
                                 onFilterChange = { viewModel.toggleBookmarksFilter(it) },
                                 onOpenChapter = { viewModel.openChapter(it) },
@@ -253,6 +258,8 @@ fun MashyguuApp(
                 isConnectingGoogle = isConnectingGoogle,
                 connectGoogleError = connectGoogleError,
                 onConnectGoogle = onConnectGoogle,
+                githubRepoUrl = githubRepoUrl,
+                onSaveGithubRepoUrl = onSaveGithubRepoUrl,
                 onLanguageChange = { viewModel.setLanguage(it) },
                 onThemeChange = { viewModel.setThemeMode(it) },
                 onSoundChange = { viewModel.setSoundEnabled(it) },

@@ -120,6 +120,29 @@
         }
       },
       "required": ["userId", "lastBlockIndex", "totalBlocks", "updatedAt"]
+    },
+    "SharedBookRecord": {
+      "title": "Shared PDF Book",
+      "description": "A shared PDF book entry published by the admin account for signed-in users to read.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "title": { "type": "string" },
+        "pdfUrl": { "type": "string" },
+        "description": { "type": "string" },
+        "publicBook": { "type": "boolean" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["ownerId", "title", "pdfUrl", "publicBook", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -142,6 +165,10 @@
     "/users/{userId}/readingProgress/{chapterId}": {
       "schema": { "$ref": "#/entities/ReadingProgressRecord" },
       "description": "User reading progress per chapter."
+    },
+    "/sharedBooks/{bookId}": {
+      "schema": { "$ref": "#/entities/SharedBookRecord" },
+      "description": "Shared PDF book links managed solely by verified admin abdullaisaevv123@gmail.com."
     }
   }
 }

@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,9 +20,13 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.OutlinedTextField
+import com.example.BuildConfig
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -255,6 +261,8 @@ fun SettingsSheet(
     isConnectingGoogle: Boolean = false,
     connectGoogleError: String? = null,
     onConnectGoogle: () -> Unit = {},
+    githubRepoUrl: String = "",
+    onSaveGithubRepoUrl: (String) -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onSoundChange: (Boolean) -> Unit,
@@ -264,7 +272,10 @@ fun SettingsSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val context = LocalContext.current
     var confirmReset by remember { mutableStateOf(false) }
+    var repoUrlInput by remember(githubRepoUrl) { mutableStateOf(githubRepoUrl) }
+    var repoUrlError by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -512,6 +523,70 @@ fun SettingsSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(14.dp))
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    s.updatesSection,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                PillBadge(text = s.appVersionLabel(BuildConfig.VERSION_NAME))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                s.updatesHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = repoUrlInput,
+                onValueChange = {
+                    repoUrlInput = it
+                    repoUrlError = false
+                },
+                label = { Text(s.githubUrlLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                isError = repoUrlError,
+                supportingText = if (repoUrlError) {
+                    { Text(s.invalidGithubUrlError) }
+                } else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_github_url_input")
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    val target = normalizeGithubReleasesUrl(repoUrlInput)
+                    if (target == null) {
+                        repoUrlError = true
+                    } else {
+                        repoUrlError = false
+                        onSaveGithubRepoUrl(repoUrlInput.trim())
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_open_updates_button")
+            ) {
+                Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(s.openUpdatesBtn, fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(14.dp))
+
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                 shape = RoundedCornerShape(14.dp),
@@ -572,4 +647,19 @@ fun SettingsSheet(
             }
         )
     }
+}
+
+private fun normalizeGithubReleasesUrl(raw: String): String? {
+    val trimmed = raw.trim().trimEnd('/')
+    if (trimmed.isEmpty()) return null
+    val uri = Uri.parse(trimmed)
+    val host = uri.host?.lowercase() ?: return null
+    if (uri.scheme?.lowercase() != "https") return null
+    if (host != "github.com" && host != "www.github.com") return null
+    val segments = uri.pathSegments
+    if (segments.size < 2) return null
+    val owner = segments[0]
+    val repo = segments[1].removeSuffix(".git")
+    if (owner.isBlank() || repo.isBlank()) return null
+    return "https://github.com/$owner/$repo/releases/latest"
 }

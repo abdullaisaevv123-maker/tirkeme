@@ -18,6 +18,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AppLanguage
+import com.example.data.CloudSyncRepository
 import com.example.data.LocalAppStrings
 import com.example.data.PreferencesRepository
 import com.example.data.UserPrefs
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val prefsRepo = remember(app) { PreferencesRepository(app) }
             val localPrefs by prefsRepo.prefsFlow.collectAsStateWithLifecycle(initialValue = UserPrefs())
             val guestModeEnabled by prefsRepo.guestModeFlow.collectAsStateWithLifecycle(initialValue = false)
+            val githubRepoUrl by prefsRepo.githubRepoUrlFlow.collectAsStateWithLifecycle(initialValue = "")
             val scope = rememberCoroutineScope()
             val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -82,10 +84,13 @@ class MainActivity : ComponentActivity() {
                 val user = currentUser
                 val isGuest = user == null
                 val uid = user?.uid ?: AppViewModel.GUEST_USER_ID
+                val isAdmin = user != null &&
+                    user.isEmailVerified &&
+                    user.email.equals(CloudSyncRepository.ADMIN_EMAIL, ignoreCase = true)
                 key(uid) {
                     val vm: AppViewModel = viewModel(
                         key = uid,
-                        factory = AppViewModel.Factory(app, uid)
+                        factory = AppViewModel.Factory(app, uid, isAdmin = isAdmin)
                     )
                     val uiState by vm.uiState.collectAsStateWithLifecycle()
                     val currentStrings = stringsFor(uiState.prefs.language)
@@ -98,6 +103,10 @@ class MainActivity : ComponentActivity() {
                                 isGuest = isGuest,
                                 isConnectingGoogle = isConnectingGoogle,
                                 connectGoogleError = connectGoogleError,
+                                githubRepoUrl = githubRepoUrl,
+                                onSaveGithubRepoUrl = { url ->
+                                    scope.launch { prefsRepo.setGithubRepoUrl(url) }
+                                },
                                 onConnectGoogle = {
                                     connectGoogleError = null
                                     isConnectingGoogle = true

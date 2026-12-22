@@ -81,7 +81,23 @@ data class FsReadingProgress(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class FsSharedBook(
+    @DocumentId val id: String = "",
+    val ownerId: String = "",
+    val title: String = "",
+    val pdfUrl: String = "",
+    val description: String = "",
+    val publicBook: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 class CloudSyncRepository(private val db: FirebaseFirestore) {
+    companion object {
+        const val ADMIN_EMAIL = "abdullaisaevv123@gmail.com"
+    }
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -371,6 +387,69 @@ class CloudSyncRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeSharedBooks(uid: String): Flow<List<FsSharedBook>> = flow {
+        val path = "sharedBooks"
+        emitAll(
+            db.collection("sharedBooks")
+                .whereEqualTo("publicBook", true)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FsSharedBook::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { handleStreamError(it, OperationType.LIST, path, uid) }
+        )
+    }
+
+    suspend fun addSharedBook(title: String, pdfUrl: String, description: String): Result<Unit> {
+        var docPath = "sharedBooks"
+        return try {
+            val uid = requireUserId()
+            val cleanTitle = title.trim().take(120)
+            val cleanUrl = pdfUrl.trim().take(1000)
+            val cleanDesc = description.trim().take(300)
+            require(cleanTitle.isNotEmpty()) { "Title is required." }
+            require(cleanUrl.startsWith("https://") && cleanUrl.length >= 8) { "Valid https:// PDF link required." }
+            val ref = db.collection("sharedBooks").document()
+            docPath = ref.path
+            val payload = mutableMapOf<String, Any>(
+                "ownerId" to uid,
+                "title" to cleanTitle,
+                "pdfUrl" to cleanUrl,
+                "publicBook" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanDesc.isNotEmpty()) {
+                payload["description"] = cleanDesc
+            }
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSharedBook(bookId: String): Result<Unit> {
+        var docPath = "sharedBooks/$bookId"
+        return try {
+            requireUserId()
+            require(bookId.isNotBlank())
+            val ref = db.collection("sharedBooks").document(bookId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

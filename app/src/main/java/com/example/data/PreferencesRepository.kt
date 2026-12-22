@@ -27,6 +27,7 @@ class PreferencesRepository(private val context: Context) {
         val LAST_CHAPTER_ID = stringPreferencesKey("last_chapter_id")
         val DISCLAIMER_ACCEPTED = booleanPreferencesKey("disclaimer_accepted")
         val GUEST_MODE_ENABLED = booleanPreferencesKey("guest_mode_enabled")
+        val GITHUB_REPO_URL = stringPreferencesKey("github_repo_url")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -46,6 +47,10 @@ class PreferencesRepository(private val context: Context) {
 
     val guestModeFlow: Flow<Boolean> = context.dataStore.data.map { p ->
         p[Keys.GUEST_MODE_ENABLED] ?: false
+    }
+
+    val githubRepoUrlFlow: Flow<String> = context.dataStore.data.map { p ->
+        p[Keys.GITHUB_REPO_URL].orEmpty()
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -90,5 +95,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setGuestMode(enabled: Boolean) {
         context.dataStore.edit { it[Keys.GUEST_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setGithubRepoUrl(url: String) {
+        context.dataStore.edit { it[Keys.GITHUB_REPO_URL] = url.trim() }
     }
 }

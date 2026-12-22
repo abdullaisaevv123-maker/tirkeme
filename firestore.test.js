@@ -213,3 +213,85 @@ test("Owner can manage completedDays, measurements, bookmarks, and readingProgre
   );
   await assertFails(bobDb.doc(`users/${ALICE_UID}/readingProgress/ch1`).get());
 });
+
+test("Only verified admin abdullaisaevv123@gmail.com can manage sharedBooks while signed-in users can read public entries", async () => {
+  const adminUid = "admin_uid_1";
+  const adminDb = testEnv.authenticatedContext(adminUid, {
+    email: "abdullaisaevv123@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const spoofAdminDb = testEnv.authenticatedContext("spoof_uid", {
+    email: "abdullaisaevv123@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const userDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "user@example.com",
+    email_verified: true,
+  }).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Admin can create a valid shared PDF entry
+  await assertSucceeds(
+    adminDb.doc("sharedBooks/book_1").set({
+      ownerId: adminUid,
+      title: "Main Guide PDF",
+      pdfUrl: "https://example.com/guide.pdf",
+      description: "Official guide",
+      publicBook: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Unverified spoofed admin email cannot write
+  await assertFails(
+    spoofAdminDb.doc("sharedBooks/book_spoof").set({
+      ownerId: "spoof_uid",
+      title: "Spoof",
+      pdfUrl: "https://example.com/spoof.pdf",
+      publicBook: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Regular signed-in user can read/list public books, cannot write or delete
+  await assertSucceeds(userDb.collection("sharedBooks").where("publicBook", "==", true).get());
+  await assertSucceeds(userDb.doc("sharedBooks/book_1").get());
+  await assertFails(userDb.doc("sharedBooks/book_1").delete());
+  await assertFails(
+    userDb.doc("sharedBooks/book_user").set({
+      ownerId: BOB_UID,
+      title: "Unauthorized",
+      pdfUrl: "https://example.com/no.pdf",
+      publicBook: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Unauthenticated cannot read or list
+  await assertFails(anonDb.collection("sharedBooks").where("publicBook", "==", true).get());
+
+  // Non-HTTPS URL rejected even for admin
+  await assertFails(
+    adminDb.doc("sharedBooks/book_http").set({
+      ownerId: adminUid,
+      title: "Insecure Link",
+      pdfUrl: "http://example.com/insecure.pdf",
+      publicBook: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Admin can update and delete
+  await assertSucceeds(
+    adminDb.doc("sharedBooks/book_1").update({
+      title: "Updated Guide PDF",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(adminDb.doc("sharedBooks/book_1").delete());
+});
