@@ -1,0 +1,8 @@
+{
+  "name": "Remix Машыгуу",
+  "description": "Көнүгүүлөр, акылдуу таймер, 5 жумалык график, өлчөө күндөлүгү жана ыңгайлуу китеп окугуч (18+).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

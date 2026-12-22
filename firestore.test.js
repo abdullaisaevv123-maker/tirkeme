@@ -1,0 +1,215 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_123";
+const BOB_UID = "bob_456";
+
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated users cannot read or write any user collection", async () => {
+  const db = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertFails(db.doc(`users/${ALICE_UID}/profile/settings`).get());
+  await assertFails(db.collection(`users/${ALICE_UID}/measurements`).get());
+  await assertFails(
+    db.doc(`users/${ALICE_UID}/completedDays/w1_d0`).set({
+      userId: ALICE_UID,
+      weekNumber: 1,
+      dayIndex: 0,
+      completedAt: now,
+    })
+  );
+});
+
+test("Owner can create, update, and read profile settings while cross-user and invalid payloads fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/profile/settings`).set({
+      userId: ALICE_UID,
+      language: "KY",
+      themeMode: "SYSTEM",
+      soundEnabled: true,
+      vibrationEnabled: true,
+      readerFontSizeSp: 16,
+      readerTheme: "LIGHT",
+      readerUseSerif: true,
+      readerLineSpacing: "COMFORT",
+      lastReadChapterId: "intro",
+      disclaimerAccepted: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Partial update allowed
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/profile/settings`).update({
+      language: "RU",
+      updatedAt: updated,
+    })
+  );
+
+  // Invalid language enum rejected
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/profile/settings`).update({
+      language: "EN",
+      updatedAt: updated,
+    })
+  );
+
+  // Immutable createdAt mutation rejected
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/profile/settings`).update({
+      createdAt: updated,
+      updatedAt: updated,
+    })
+  );
+
+  // Extra ghost field rejected on create
+  await assertFails(
+    aliceDb.doc(`users/${BOB_UID}/profile/settings`).set({
+      userId: BOB_UID,
+      language: "UZ",
+      themeMode: "DARK",
+      soundEnabled: true,
+      vibrationEnabled: false,
+      readerFontSizeSp: 16,
+      readerTheme: "DARK",
+      readerUseSerif: true,
+      readerLineSpacing: "WIDE",
+      lastReadChapterId: "intro",
+      disclaimerAccepted: true,
+      isAdmin: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Cross-user read/write rejected
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/profile/settings`).get());
+  await assertFails(
+    bobDb.doc(`users/${ALICE_UID}/profile/settings`).update({ language: "UZ", updatedAt: updated })
+  );
+});
+
+test("Owner can manage completedDays, measurements, bookmarks, and readingProgress", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+  const future = new Date(Date.now() + 60000);
+
+  // Completed days
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/completedDays/w1_d0`).set({
+      userId: ALICE_UID,
+      weekNumber: 1,
+      dayIndex: 0,
+      completedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/completedDays`).get());
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/completedDays/w9_d0`).set({
+      userId: ALICE_UID,
+      weekNumber: 9,
+      dayIndex: 0,
+      completedAt: now,
+    })
+  );
+
+  // Measurements (without @DocumentId 'id' field)
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/measurements/m_1`).set({
+      userId: ALICE_UID,
+      lengthCm: 15.2,
+      girthCm: 12.1,
+      note: "Morning check",
+      createdAt: now,
+    })
+  );
+  // Optional note omitted
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/measurements/m_2`).set({
+      userId: ALICE_UID,
+      lengthCm: 15.4,
+      girthCm: 12.2,
+      createdAt: now,
+    })
+  );
+  // Future timestamp rejected
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/measurements/m_bad`).set({
+      userId: ALICE_UID,
+      lengthCm: 15.4,
+      girthCm: 12.2,
+      createdAt: future,
+    })
+  );
+  // Cross-user access denied
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/measurements`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/measurements/m_1`).delete());
+
+  // Bookmarks
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/bookmarks/ch1`).set({
+      userId: ALICE_UID,
+      savedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/bookmarks`).get());
+
+  // Reading progress
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/readingProgress/ch1`).set({
+      userId: ALICE_UID,
+      lastBlockIndex: 14,
+      totalBlocks: 80,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/readingProgress/ch1`).update({
+      lastBlockIndex: 25,
+      totalBlocks: 80,
+      updatedAt: now,
+    })
+  );
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/readingProgress/ch1`).get());
+});

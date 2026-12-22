@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "UserProfilePrefs": {
+      "title": "User Profile Preferences",
+      "description": "Per-user app settings, language, theme, and reading preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["KY", "RU", "UZ"],
+          "description": "Selected UI language."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["SYSTEM", "LIGHT", "DARK"],
+          "description": "Selected app theme mode."
+        },
+        "soundEnabled": {
+          "type": "boolean"
+        },
+        "vibrationEnabled": {
+          "type": "boolean"
+        },
+        "readerFontSizeSp": {
+          "type": "number"
+        },
+        "readerTheme": {
+          "type": "string",
+          "enum": ["LIGHT", "SEPIA", "DARK"]
+        },
+        "readerUseSerif": {
+          "type": "boolean"
+        },
+        "readerLineSpacing": {
+          "type": "string",
+          "enum": ["COMPACT", "COMFORT", "WIDE"]
+        },
+        "lastReadChapterId": {
+          "type": "string"
+        },
+        "disclaimerAccepted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "language", "themeMode", "soundEnabled", "vibrationEnabled", "readerFontSizeSp", "readerTheme", "readerUseSerif", "readerLineSpacing", "lastReadChapterId", "disclaimerAccepted", "createdAt", "updatedAt"]
+    },
+    "CompletedDayRecord": {
+      "title": "Completed Schedule Day",
+      "description": "A completed workout day in the 5-week schedule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "weekNumber": { "type": "integer" },
+        "dayIndex": { "type": "integer" },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "weekNumber", "dayIndex", "completedAt"]
+    },
+    "MeasurementRecord": {
+      "title": "Measurement Record",
+      "description": "A private measurement entry recorded by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "lengthCm": { "type": "number" },
+        "girthCm": { "type": "number" },
+        "note": { "type": "string" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "lengthCm", "girthCm", "createdAt"]
+    },
+    "BookmarkRecord": {
+      "title": "Chapter Bookmark",
+      "description": "Bookmarked built-in book chapter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "savedAt"]
+    },
+    "ReadingProgressRecord": {
+      "title": "Reading Progress",
+      "description": "Saved reading position in a built-in book chapter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "lastBlockIndex": { "type": "integer" },
+        "totalBlocks": { "type": "integer" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "lastBlockIndex", "totalBlocks", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfilePrefs" },
+      "description": "User preferences and settings document (docId = 'settings')."
+    },
+    "/users/{userId}/completedDays/{dayKey}": {
+      "schema": { "$ref": "#/entities/CompletedDayRecord" },
+      "description": "Completed workout schedule days scoped to user."
+    },
+    "/users/{userId}/measurements/{measurementId}": {
+      "schema": { "$ref": "#/entities/MeasurementRecord" },
+      "description": "User measurement journal entries."
+    },
+    "/users/{userId}/bookmarks/{chapterId}": {
+      "schema": { "$ref": "#/entities/BookmarkRecord" },
+      "description": "User chapter bookmarks."
+    },
+    "/users/{userId}/readingProgress/{chapterId}": {
+      "schema": { "$ref": "#/entities/ReadingProgressRecord" },
+      "description": "User reading progress per chapter."
+    }
+  }
+}

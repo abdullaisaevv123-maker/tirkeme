@@ -1,0 +1,186 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfilePrefs(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.language in ['KY', 'RU', 'UZ'] &&
+        data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        data.soundEnabled is bool &&
+        data.vibrationEnabled is bool &&
+        data.readerFontSizeSp is number && data.readerFontSizeSp >= 13 && data.readerFontSizeSp <= 24 &&
+        data.readerTheme in ['LIGHT', 'SEPIA', 'DARK'] &&
+        data.readerUseSerif is bool &&
+        data.readerLineSpacing in ['COMPACT', 'COMFORT', 'WIDE'] &&
+        data.lastReadChapterId is string && data.lastReadChapterId.size() >= 1 && data.lastReadChapterId.size() <= 64 &&
+        data.disclaimerAccepted is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCompletedDay(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 5 &&
+        data.dayIndex is int && data.dayIndex >= 0 && data.dayIndex <= 6 &&
+        isValidTimestamp(data.completedAt);
+    }
+
+    function isValidMeasurement(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.lengthCm is number && data.lengthCm > 0 && data.lengthCm <= 100 &&
+        data.girthCm is number && data.girthCm > 0 && data.girthCm <= 100 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        isValidTimestamp(data.savedAt);
+    }
+
+    function isValidReadingProgress(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.lastBlockIndex is int && data.lastBlockIndex >= 0 && data.lastBlockIndex <= 10000 &&
+        data.totalBlocks is int && data.totalBlocks >= 1 && data.totalBlocks <= 10000 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/profile/{docId} {
+      allow get: if isOwner(userId) && docId == 'settings';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        docId == 'settings' &&
+        incoming().keys().hasAll([
+          'userId', 'language', 'themeMode', 'soundEnabled', 'vibrationEnabled',
+          'readerFontSizeSp', 'readerTheme', 'readerUseSerif', 'readerLineSpacing',
+          'lastReadChapterId', 'disclaimerAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'language', 'themeMode', 'soundEnabled', 'vibrationEnabled',
+          'readerFontSizeSp', 'readerTheme', 'readerUseSerif', 'readerLineSpacing',
+          'lastReadChapterId', 'disclaimerAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfilePrefs(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        docId == 'settings' &&
+        isValidUserProfilePrefs(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'language', 'themeMode', 'soundEnabled', 'vibrationEnabled',
+          'readerFontSizeSp', 'readerTheme', 'readerUseSerif', 'readerLineSpacing',
+          'lastReadChapterId', 'disclaimerAccepted', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && docId == 'settings';
+    }
+
+    match /users/{userId}/completedDays/{dayKey} {
+      allow get: if isOwner(userId) && isValidId(dayKey);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(dayKey) &&
+        incoming().keys().hasAll(['userId', 'weekNumber', 'dayIndex', 'completedAt']) &&
+        incoming().keys().hasOnly(['userId', 'weekNumber', 'dayIndex', 'completedAt']) &&
+        isValidCompletedDay(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(dayKey) &&
+        isValidCompletedDay(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['weekNumber', 'dayIndex', 'completedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(dayKey);
+    }
+
+    match /users/{userId}/measurements/{measurementId} {
+      allow get: if isOwner(userId) && isValidId(measurementId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(measurementId) &&
+        incoming().keys().hasAll(['userId', 'lengthCm', 'girthCm', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'lengthCm', 'girthCm', 'note', 'createdAt']) &&
+        isValidMeasurement(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(measurementId) &&
+        isValidMeasurement(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lengthCm', 'girthCm', 'note']);
+
+      allow delete: if isOwner(userId) && isValidId(measurementId);
+    }
+
+    match /users/{userId}/bookmarks/{chapterId} {
+      allow get: if isOwner(userId) && isValidId(chapterId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(chapterId) &&
+        incoming().keys().hasAll(['userId', 'savedAt']) &&
+        incoming().keys().hasOnly(['userId', 'savedAt']) &&
+        isValidBookmark(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(chapterId) &&
+        isValidBookmark(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['savedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(chapterId);
+    }
+
+    match /users/{userId}/readingProgress/{chapterId} {
+      allow get: if isOwner(userId) && isValidId(chapterId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(chapterId) &&
+        incoming().keys().hasAll(['userId', 'lastBlockIndex', 'totalBlocks', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'lastBlockIndex', 'totalBlocks', 'updatedAt']) &&
+        isValidReadingProgress(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(chapterId) &&
+        isValidReadingProgress(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastBlockIndex', 'totalBlocks', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(chapterId);
+    }
+  }
+}
