@@ -91,6 +91,51 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidTraining(data) {
+      return data.ownerId is string && data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 200)) &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1000 &&
+        data.priceSom is number && data.priceSom > 0 && data.priceSom <= 1000000 &&
+        data.lessonCount is int && data.lessonCount >= 1 && data.lessonCount <= 500 &&
+        (!('durationText' in data) || (data.durationText is string && data.durationText.size() <= 60)) &&
+        (!('paymentInfo' in data) || (data.paymentInfo is string && data.paymentInfo.size() <= 400)) &&
+        data.published is bool && data.published == true &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTrainingContent(data, trainingId) {
+      return data.trainingId is string && data.trainingId == trainingId &&
+        data.ownerId is string && data.ownerId == request.auth.uid &&
+        data.lessonText is string && data.lessonText.size() >= 1 && data.lessonText.size() <= 20000 &&
+        (!('contentUrl' in data) || (data.contentUrl is string && data.contentUrl.size() >= 8 && data.contentUrl.size() <= 1000 && data.contentUrl.matches('^https://.*'))) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEnrollment(data, enrollmentId) {
+      return data.trainingId is string && isValidId(data.trainingId) &&
+        data.userId is string && isValidId(data.userId) &&
+        enrollmentId == (data.trainingId + '_' + data.userId) &&
+        (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160)) &&
+        data.grantedBy is string && data.grantedBy == request.auth.uid &&
+        isValidTimestamp(data.grantedAt);
+    }
+
+    function isValidTrainingOrder(data, orderId) {
+      return data.trainingId is string && isValidId(data.trainingId) &&
+        data.userId is string && isValidId(data.userId) &&
+        orderId == (data.trainingId + '_' + data.userId) &&
+        data.trainingTitle is string && data.trainingTitle.size() >= 1 && data.trainingTitle.size() <= 120 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+        (!('userName' in data) || (data.userName is string && data.userName.size() <= 120)) &&
+        data.priceSom is number && data.priceSom > 0 && data.priceSom <= 1000000 &&
+        (!('paymentNote' in data) || (data.paymentNote is string && data.paymentNote.size() <= 300)) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     match /users/{userId}/profile/{docId} {
       allow get: if isOwner(userId) && docId == 'settings';
       allow list: if isOwner(userId);
@@ -218,6 +263,110 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pdfUrl', 'description', 'publicBook', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(bookId);
+    }
+
+    match /trainings/{trainingId} {
+      allow get: if isSignedIn() && isValidId(trainingId) && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && resource.data.published == true;
+
+      allow create: if isAdmin() &&
+        isValidId(trainingId) &&
+        incoming().keys().hasAll(['ownerId', 'title', 'description', 'priceSom', 'lessonCount', 'published', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'title', 'subtitle', 'description', 'priceSom', 'lessonCount', 'durationText', 'paymentInfo', 'published', 'createdAt', 'updatedAt']) &&
+        isValidTraining(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(trainingId) &&
+        isValidTraining(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'description', 'priceSom', 'lessonCount',
+          'durationText', 'paymentInfo', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(trainingId);
+    }
+
+    match /trainingContents/{trainingId} {
+      allow get: if isValidId(trainingId) && (
+        isAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/enrollments/$(trainingId + '_' + request.auth.uid)))
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(trainingId) &&
+        incoming().keys().hasAll(['trainingId', 'ownerId', 'lessonText', 'updatedAt']) &&
+        incoming().keys().hasOnly(['trainingId', 'ownerId', 'lessonText', 'contentUrl', 'updatedAt']) &&
+        isValidTrainingContent(incoming(), trainingId);
+
+      allow update: if isAdmin() &&
+        isValidId(trainingId) &&
+        isValidTrainingContent(incoming(), trainingId) &&
+        incoming().trainingId == existing().trainingId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lessonText', 'contentUrl', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(trainingId);
+    }
+
+    match /enrollments/{enrollmentId} {
+      allow get: if isSignedIn() && isValidId(enrollmentId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isAdmin() &&
+        isValidId(enrollmentId) &&
+        incoming().keys().hasAll(['trainingId', 'userId', 'grantedBy', 'grantedAt']) &&
+        incoming().keys().hasOnly(['trainingId', 'userId', 'userEmail', 'grantedBy', 'grantedAt']) &&
+        isValidEnrollment(incoming(), enrollmentId);
+
+      allow update: if isAdmin() &&
+        isValidId(enrollmentId) &&
+        isValidEnrollment(incoming(), enrollmentId) &&
+        incoming().trainingId == existing().trainingId &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['userEmail', 'grantedBy', 'grantedAt']);
+
+      allow delete: if isAdmin() && isValidId(enrollmentId);
+    }
+
+    match /trainingOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['trainingId', 'trainingTitle', 'userId', 'userEmail', 'priceSom', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['trainingId', 'trainingTitle', 'userId', 'userEmail', 'userName', 'priceSom', 'paymentNote', 'status', 'createdAt', 'updatedAt']) &&
+        isValidTrainingOrder(incoming(), orderId);
+
+      allow update: if isValidId(orderId) && (
+        (
+          isAdmin() &&
+          isValidTrainingOrder(incoming(), orderId) &&
+          incoming().trainingId == existing().trainingId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) || (
+          isOwner(existing().userId) &&
+          existing().status == 'REJECTED' &&
+          incoming().status == 'PENDING' &&
+          isValidTrainingOrder(incoming(), orderId) &&
+          incoming().trainingId == existing().trainingId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentNote', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isValidId(orderId) && (
+        isAdmin() ||
+        (isOwner(existing().userId) && existing().status == 'PENDING')
+      );
     }
   }
 }

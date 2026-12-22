@@ -10,9 +10,10 @@ enum class AppLanguage(val code: String, val nativeLabel: String) {
 
 enum class AppTab(val label: String) {
     HOME("Башкы"),
-    EXERCISES("Көнүгүү"),
+    BOOK("Китеп"),
+    TRAININGS("Тренингдер"),
     SCHEDULE("График"),
-    BOOK("Китеп")
+    PROFILE("Профиль")
 }
 
 enum class GuideTopicId {

@@ -143,6 +143,69 @@
         }
       },
       "required": ["ownerId", "title", "pdfUrl", "publicBook", "createdAt", "updatedAt"]
+    },
+    "TrainingRecord": {
+      "title": "Training Course",
+      "description": "Public preview metadata for a paid training course managed by the admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "priceSom": { "type": "number" },
+        "lessonCount": { "type": "integer" },
+        "durationText": { "type": "string" },
+        "paymentInfo": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "description", "priceSom", "lessonCount", "published", "createdAt", "updatedAt"]
+    },
+    "TrainingContentRecord": {
+      "title": "Protected Training Content",
+      "description": "Private paid lesson text and link readable only by enrolled users or the admin.",
+      "type": "object",
+      "properties": {
+        "trainingId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "lessonText": { "type": "string" },
+        "contentUrl": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trainingId", "ownerId", "lessonText", "updatedAt"]
+    },
+    "EnrollmentRecord": {
+      "title": "Training Enrollment",
+      "description": "Admin-granted unlock record allowing a user to read a paid training.",
+      "type": "object",
+      "properties": {
+        "trainingId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trainingId", "userId", "grantedBy", "grantedAt"]
+    },
+    "TrainingOrderRecord": {
+      "title": "Training Purchase Request",
+      "description": "User-submitted payment confirmation request awaiting admin approval.",
+      "type": "object",
+      "properties": {
+        "trainingId": { "type": "string" },
+        "trainingTitle": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "priceSom": { "type": "number" },
+        "paymentNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trainingId", "trainingTitle", "userId", "userEmail", "priceSom", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -169,6 +232,22 @@
     "/sharedBooks/{bookId}": {
       "schema": { "$ref": "#/entities/SharedBookRecord" },
       "description": "Shared PDF book links managed solely by verified admin abdullaisaevv123@gmail.com."
+    },
+    "/trainings/{trainingId}": {
+      "schema": { "$ref": "#/entities/TrainingRecord" },
+      "description": "Paid training catalog metadata readable by signed-in users, writable only by admin."
+    },
+    "/trainingContents/{trainingId}": {
+      "schema": { "$ref": "#/entities/TrainingContentRecord" },
+      "description": "Protected lesson content readable only by enrolled users or admin."
+    },
+    "/enrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/EnrollmentRecord" },
+      "description": "Paid training unlock records (docId = trainingId_userId), writable only by admin."
+    },
+    "/trainingOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/TrainingOrderRecord" },
+      "description": "User purchase requests (docId = trainingId_userId) approved or rejected by admin."
     }
   }
 }

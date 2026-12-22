@@ -7,24 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.FitnessCenter
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,22 +18,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppTab
-import com.example.data.LocalAppStrings
 import com.example.data.LocalizedContent
+import com.example.ui.components.FloatingBottomBar
 import com.example.ui.components.GuideDetailSheet
-import com.example.ui.components.SettingsSheet
 import com.example.ui.screens.BookLibraryScreen
 import com.example.ui.screens.BookReaderScreen
-import com.example.ui.screens.ExercisesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PdfReaderScreen
+import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ScheduleScreen
 import com.example.ui.screens.TimerScreen
+import com.example.ui.screens.TrainingsScreen
 
 @Composable
 fun MashyguuApp(
@@ -68,8 +52,9 @@ fun MashyguuApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
+    val openTrainingContent by viewModel.openTrainingContent.collectAsStateWithLifecycle()
+    val isLoadingTrainingContent by viewModel.isLoadingTrainingContent.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val s = LocalAppStrings.current
 
     LaunchedEffect(uiState.toastMessage) {
         val msg = uiState.toastMessage ?: return@LaunchedEffect
@@ -85,6 +70,9 @@ fun MashyguuApp(
     }
 
     val isFullScreenOverlay = openPdf != null || openChapter != null || uiState.isTimerOpen
+    val pendingOrdersBadge = if (uiState.isAdmin) {
+        uiState.adminTrainingOrders.count { it.status == "PENDING" }
+    } else 0
 
     Box(modifier = Modifier.fillMaxSize()) {
         when {
@@ -136,46 +124,15 @@ fun MashyguuApp(
 
             else -> {
                 Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets.safeDrawing,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ) {
-                            AppTab.entries.forEach { tab ->
-                                val selected = uiState.activeTab == tab
-                                val label = when (tab) {
-                                    AppTab.HOME -> s.tabHome
-                                    AppTab.EXERCISES -> s.tabExercises
-                                    AppTab.SCHEDULE -> s.tabSchedule
-                                    AppTab.BOOK -> s.tabBook
-                                }
-                                val icon = when (tab) {
-                                    AppTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                    AppTab.EXERCISES -> if (selected) Icons.Filled.FitnessCenter else Icons.Outlined.FitnessCenter
-                                    AppTab.SCHEDULE -> if (selected) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth
-                                    AppTab.BOOK -> if (selected) Icons.AutoMirrored.Filled.MenuBook else Icons.AutoMirrored.Outlined.MenuBook
-                                }
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(tab) },
-                                    icon = { Icon(icon, contentDescription = label) },
-                                    label = {
-                                        Text(
-                                            label,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                    modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                                )
-                            }
-                        }
+                        FloatingBottomBar(
+                            activeTab = uiState.activeTab,
+                            pendingOrdersBadge = pendingOrdersBadge,
+                            onSelectTab = { viewModel.selectTab(it) }
+                        )
                     }
                 ) { innerPadding ->
                     Crossfade(
@@ -185,30 +142,8 @@ fun MashyguuApp(
                         when (tab) {
                             AppTab.HOME -> HomeScreen(
                                 uiState = uiState,
-                                onStartFullSession = { viewModel.openTimerAtStep(0, autoChain = true) },
-                                onOpenBreathing = { viewModel.openBreathingTimer() },
-                                onOpenGuide = { viewModel.openGuide(it) },
                                 onOpenChapter = { viewModel.openChapter(it) },
-                                onOpenSchedule = { viewModel.selectTab(AppTab.SCHEDULE) },
-                                onOpenSettings = { viewModel.openSettings() },
-                                onDismissDisclaimer = { viewModel.acceptDisclaimer() },
-                                contentPadding = innerPadding
-                            )
-
-                            AppTab.EXERCISES -> ExercisesScreen(
-                                language = uiState.prefs.language,
-                                onStartStepTimer = { idx -> viewModel.openTimerAtStep(idx, autoChain = false) },
-                                onStartFullSession = { viewModel.openTimerAtStep(0, autoChain = true) },
-                                onOpenBreathing = { viewModel.openBreathingTimer() },
-                                contentPadding = innerPadding
-                            )
-
-                            AppTab.SCHEDULE -> ScheduleScreen(
-                                uiState = uiState,
-                                onToggleDay = { w, d -> viewModel.toggleScheduleDay(w, d) },
-                                onStartFullSession = { viewModel.openTimerAtStep(0, autoChain = true) },
-                                onAddMeasurement = { l, g, n -> viewModel.addMeasurement(l, g, n) },
-                                onDeleteMeasurement = { id -> viewModel.deleteMeasurement(id) },
+                                onToggleBookmark = { viewModel.toggleBookmark(it) },
                                 contentPadding = innerPadding
                             )
 
@@ -225,6 +160,61 @@ fun MashyguuApp(
                                 onFilterChange = { viewModel.toggleBookmarksFilter(it) },
                                 onOpenChapter = { viewModel.openChapter(it) },
                                 onToggleBookmark = { viewModel.toggleBookmark(it) },
+                                contentPadding = innerPadding
+                            )
+
+                            AppTab.TRAININGS -> TrainingsScreen(
+                                uiState = uiState,
+                                isGuest = isGuest,
+                                openTrainingContent = openTrainingContent,
+                                isLoadingTrainingContent = isLoadingTrainingContent,
+                                onCreateTraining = { title, sub, desc, price, lessons, dur, pay, text, url ->
+                                    viewModel.createTraining(title, sub, desc, price, lessons, dur, pay, text, url)
+                                },
+                                onDeleteTraining = { viewModel.deleteTraining(it) },
+                                onRequestTrainingAccess = { training, note ->
+                                    viewModel.submitTrainingOrder(training, userEmail, userDisplayName, note)
+                                },
+                                onLoadTrainingContent = { viewModel.loadTrainingContent(it) },
+                                onClearTrainingContent = { viewModel.clearTrainingContent() },
+                                onApproveOrder = { viewModel.approveTrainingOrder(it) },
+                                onRejectOrder = { viewModel.rejectTrainingOrder(it) },
+                                onStartStepTimer = { idx -> viewModel.openTimerAtStep(idx, autoChain = false) },
+                                onStartFullSession = { viewModel.openTimerAtStep(0, autoChain = true) },
+                                onOpenBreathing = { viewModel.openBreathingTimer() },
+                                contentPadding = innerPadding
+                            )
+
+                            AppTab.SCHEDULE -> ScheduleScreen(
+                                uiState = uiState,
+                                onToggleDay = { w, d -> viewModel.toggleScheduleDay(w, d) },
+                                onStartFullSession = { viewModel.openTimerAtStep(0, autoChain = true) },
+                                onAddMeasurement = { l, g, n -> viewModel.addMeasurement(l, g, n) },
+                                onDeleteMeasurement = { id -> viewModel.deleteMeasurement(id) },
+                                contentPadding = innerPadding
+                            )
+
+                            AppTab.PROFILE -> ProfileScreen(
+                                prefs = uiState.prefs,
+                                userEmail = userEmail,
+                                userDisplayName = userDisplayName,
+                                isAdmin = uiState.isAdmin,
+                                isGuest = isGuest,
+                                isConnectingGoogle = isConnectingGoogle,
+                                connectGoogleError = connectGoogleError,
+                                onConnectGoogle = onConnectGoogle,
+                                githubRepoUrl = githubRepoUrl,
+                                onSaveGithubRepoUrl = onSaveGithubRepoUrl,
+                                isCheckingUpdates = isCheckingUpdates,
+                                updateStatusMessage = updateStatusMessage,
+                                updateStatusIsError = updateStatusIsError,
+                                onCheckUpdatesNow = onCheckUpdatesNow,
+                                onLanguageChange = { viewModel.setLanguage(it) },
+                                onThemeChange = { viewModel.setThemeMode(it) },
+                                onSoundChange = { viewModel.setSoundEnabled(it) },
+                                onVibrationChange = { viewModel.setVibrationEnabled(it) },
+                                onSignOut = onSignOut,
+                                onResetData = { viewModel.resetAllData() },
                                 contentPadding = innerPadding
                             )
                         }
@@ -251,34 +241,6 @@ fun MashyguuApp(
                     onDismiss = { viewModel.closeGuide() }
                 )
             }
-        }
-
-        if (uiState.isSettingsOpen) {
-            SettingsSheet(
-                prefs = uiState.prefs,
-                userEmail = userEmail,
-                userDisplayName = userDisplayName,
-                isGuest = isGuest,
-                isConnectingGoogle = isConnectingGoogle,
-                connectGoogleError = connectGoogleError,
-                onConnectGoogle = onConnectGoogle,
-                githubRepoUrl = githubRepoUrl,
-                onSaveGithubRepoUrl = onSaveGithubRepoUrl,
-                isCheckingUpdates = isCheckingUpdates,
-                updateStatusMessage = updateStatusMessage,
-                updateStatusIsError = updateStatusIsError,
-                onCheckUpdatesNow = onCheckUpdatesNow,
-                onLanguageChange = { viewModel.setLanguage(it) },
-                onThemeChange = { viewModel.setThemeMode(it) },
-                onSoundChange = { viewModel.setSoundEnabled(it) },
-                onVibrationChange = { viewModel.setVibrationEnabled(it) },
-                onSignOut = {
-                    viewModel.closeSettings()
-                    onSignOut()
-                },
-                onResetData = { viewModel.resetAllData() },
-                onDismiss = { viewModel.closeSettings() }
-            )
         }
     }
 }

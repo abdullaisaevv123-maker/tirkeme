@@ -295,3 +295,95 @@ test("Only verified admin abdullaisaevv123@gmail.com can manage sharedBooks whil
   );
   await assertSucceeds(adminDb.doc("sharedBooks/book_1").delete());
 });
+
+test("Paid trainings protect content behind admin-granted enrollments and valid order flow", async () => {
+  const adminUid = "admin_uid_1";
+  const adminDb = testEnv.authenticatedContext(adminUid, {
+    email: "abdullaisaevv123@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const userDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Admin creates training catalog entry and protected content
+  await assertSucceeds(
+    adminDb.doc("trainings/tr_1").set({
+      ownerId: adminUid,
+      title: "Premium Course",
+      subtitle: "4 weeks",
+      description: "Full step-by-step course",
+      priceSom: 1500,
+      lessonCount: 8,
+      durationText: "4 weeks",
+      paymentInfo: "MBank +996...",
+      published: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.doc("trainingContents/tr_1").set({
+      trainingId: "tr_1",
+      ownerId: adminUid,
+      lessonText: "Secret paid lesson content",
+      contentUrl: "https://example.com/lesson",
+      updatedAt: now,
+    })
+  );
+
+  // Regular user can list published trainings, CANNOT read protected content yet
+  await assertSucceeds(userDb.collection("trainings").where("published", "==", true).get());
+  await assertFails(userDb.doc("trainingContents/tr_1").get());
+  await assertFails(
+    userDb.doc(`enrollments/tr_1_${BOB_UID}`).set({
+      trainingId: "tr_1",
+      userId: BOB_UID,
+      grantedBy: BOB_UID,
+      grantedAt: now,
+    })
+  );
+
+  // User submits PENDING purchase request
+  await assertSucceeds(
+    userDb.doc(`trainingOrders/tr_1_${BOB_UID}`).set({
+      trainingId: "tr_1",
+      trainingTitle: "Premium Course",
+      userId: BOB_UID,
+      userEmail: "bob@example.com",
+      priceSom: 1500,
+      paymentNote: "Paid from *1234",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  // User cannot self-approve
+  await assertFails(
+    userDb.doc(`trainingOrders/tr_1_${BOB_UID}`).update({
+      status: "APPROVED",
+      updatedAt: now,
+    })
+  );
+
+  // Admin approves order and grants enrollment -> user can now read protected content
+  await assertSucceeds(
+    adminDb.doc(`trainingOrders/tr_1_${BOB_UID}`).update({
+      status: "APPROVED",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.doc(`enrollments/tr_1_${BOB_UID}`).set({
+      trainingId: "tr_1",
+      userId: BOB_UID,
+      userEmail: "bob@example.com",
+      grantedBy: adminUid,
+      grantedAt: now,
+    })
+  );
+  await assertSucceeds(userDb.doc("trainingContents/tr_1").get());
+});
+

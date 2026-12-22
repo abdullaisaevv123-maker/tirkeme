@@ -22,6 +22,9 @@ import com.example.data.BreathingPhase
 import com.example.data.ChapterSearchResult
 import com.example.data.CloudSyncRepository
 import com.example.data.FsSharedBook
+import com.example.data.FsTraining
+import com.example.data.FsTrainingContent
+import com.example.data.FsTrainingOrder
 import com.example.data.GuideTopicId
 import com.example.data.LocalizedContent
 import com.example.data.MeasurementItem
@@ -32,6 +35,7 @@ import com.example.data.ReaderLineSpacing
 import com.example.data.ReaderThemeMode
 import com.example.data.ReadingProgressItem
 import com.example.data.TimerState
+import com.example.data.TrainingCloudRepository
 import com.example.data.UserPdfEntity
 import com.example.data.UserPrefs
 import com.example.data.stringsFor
@@ -71,6 +75,10 @@ data class MainUiState(
     val readingProgress: Map<String, ReadingProgressItem> = emptyMap(),
     val userPdfs: List<UserPdfEntity> = emptyList(),
     val sharedBooks: List<FsSharedBook> = emptyList(),
+    val trainings: List<FsTraining> = emptyList(),
+    val enrolledTrainingIds: Set<String> = emptySet(),
+    val userTrainingOrders: List<FsTrainingOrder> = emptyList(),
+    val adminTrainingOrders: List<FsTrainingOrder> = emptyList(),
     val isAdmin: Boolean = false,
     val isImportingPdf: Boolean = false,
     val openPdfId: String? = null,
@@ -94,6 +102,7 @@ class AppViewModel(
     private val bookRepo: BookRepository,
     private val wellnessRepo: WellnessRepository,
     private val cloudRepo: CloudSyncRepository?,
+    private val trainingRepo: TrainingCloudRepository?,
     private val pdfRepo: PdfLibraryRepository
 ) : ViewModel() {
 
@@ -114,6 +123,12 @@ class AppViewModel(
 
     private val _timerState = MutableStateFlow(TimerState())
     val timerState: StateFlow<TimerState> = _timerState.asStateFlow()
+
+    private val _openTrainingContent = MutableStateFlow<FsTrainingContent?>(null)
+    val openTrainingContent: StateFlow<FsTrainingContent?> = _openTrainingContent.asStateFlow()
+
+    private val _isLoadingTrainingContent = MutableStateFlow(false)
+    val isLoadingTrainingContent: StateFlow<Boolean> = _isLoadingTrainingContent.asStateFlow()
 
     private var timerJob: Job? = null
     private var lastSavedProgress: Pair<String, Int>? = null
@@ -216,6 +231,43 @@ class AppViewModel(
             emit(emptyList())
         } ?: flowOf(emptyList())
 
+    private val safeTrainings = trainingRepo?.observePublishedTrainings(currentUserId)
+        ?.catch { e ->
+            if (isPureCancellation(e)) throw e
+            emit(emptyList())
+        } ?: flowOf(emptyList())
+
+    private val safeEnrollments = trainingRepo?.observeUserEnrollments(currentUserId)
+        ?.catch { e ->
+            if (isPureCancellation(e)) throw e
+            emit(emptySet())
+        } ?: flowOf(emptySet())
+
+    private val safeUserOrders = trainingRepo?.observeUserOrders(currentUserId)
+        ?.catch { e ->
+            if (isPureCancellation(e)) throw e
+            emit(emptyList())
+        } ?: flowOf(emptyList())
+
+    private val safeAdminOrders = if (trainingRepo != null && isAdminUser) {
+        trainingRepo.observeAllOrdersForAdmin(currentUserId)
+            .catch { e ->
+                if (isPureCancellation(e)) throw e
+                emit(emptyList())
+            }
+    } else {
+        flowOf(emptyList())
+    }
+
+    private val trainingBundleFlow = combine(
+        safeTrainings,
+        safeEnrollments,
+        safeUserOrders,
+        safeAdminOrders
+    ) { trainings, enrollments, userOrders, adminOrders ->
+        TrainingBundle(trainings, enrollments, userOrders, adminOrders)
+    }
+
     private val mergedPrefsFlow = combine(
         prefsRepo.prefsFlow,
         safeCloudPrefs
@@ -284,8 +336,9 @@ class AppViewModel(
             _toastMessage
         ) { timerOpen, guideId, settingsOpen, toast ->
             OverlayBundle(timerOpen, guideId, settingsOpen, toast)
-        }
-    ) { cloud, bookUi, pdfs, overlay ->
+        },
+        trainingBundleFlow
+    ) { cloud, bookUi, pdfs, overlay, trainingBundle ->
         MainUiState(
             userId = currentUserId,
             activeTab = bookUi.tab,
@@ -296,6 +349,10 @@ class AppViewModel(
             readingProgress = cloud.progressMap,
             userPdfs = pdfs.pdfs,
             sharedBooks = pdfs.sharedBooks,
+            trainings = trainingBundle.trainings,
+            enrolledTrainingIds = trainingBundle.enrolledIds,
+            userTrainingOrders = trainingBundle.userOrders,
+            adminTrainingOrders = trainingBundle.adminOrders,
             isAdmin = isAdminUser,
             isImportingPdf = pdfs.importing,
             openPdfId = pdfs.openPdfId,
@@ -471,6 +528,99 @@ class AppViewModel(
             val res = remote.deleteSharedBook(bookId)
             if (res.isSuccess) {
                 _toastMessage.value = currentStrings().sharedBookDeletedToast
+            }
+        }
+    }
+
+    // Paid Trainings
+    fun createTraining(
+        title: String,
+        subtitle: String,
+        description: String,
+        priceSom: Double,
+        lessonCount: Int,
+        durationText: String,
+        paymentInfo: String,
+        lessonText: String,
+        contentUrl: String
+    ) {
+        val repo = trainingRepo ?: return
+        if (!isAdminUser) return
+        viewModelScope.launch {
+            val res = repo.createTraining(
+                title = title,
+                subtitle = subtitle,
+                description = description,
+                priceSom = priceSom,
+                lessonCount = lessonCount,
+                durationText = durationText,
+                paymentInfo = paymentInfo,
+                lessonText = lessonText,
+                contentUrl = contentUrl
+            )
+            if (res.isSuccess) {
+                _toastMessage.value = currentStrings().trainingSavedToast
+            } else {
+                _toastMessage.value = res.exceptionOrNull()?.localizedMessage ?: currentStrings().invalidNumberError
+            }
+        }
+    }
+
+    fun deleteTraining(trainingId: String) {
+        val repo = trainingRepo ?: return
+        if (!isAdminUser) return
+        viewModelScope.launch {
+            val res = repo.deleteTraining(trainingId)
+            if (res.isSuccess) {
+                _toastMessage.value = currentStrings().trainingDeletedToast
+            }
+        }
+    }
+
+    fun submitTrainingOrder(training: FsTraining, userEmail: String, userName: String, paymentNote: String) {
+        val repo = trainingRepo ?: return
+        viewModelScope.launch {
+            val res = repo.submitTrainingOrder(training, userEmail, userName, paymentNote)
+            if (res.isSuccess) {
+                _toastMessage.value = currentStrings().trainingRequestSentToast
+            }
+        }
+    }
+
+    fun loadTrainingContent(trainingId: String) {
+        val repo = trainingRepo ?: return
+        viewModelScope.launch {
+            _isLoadingTrainingContent.value = true
+            _openTrainingContent.value = null
+            val res = repo.getTrainingContent(trainingId)
+            _openTrainingContent.value = res.getOrNull()
+            _isLoadingTrainingContent.value = false
+        }
+    }
+
+    fun clearTrainingContent() {
+        _openTrainingContent.value = null
+        _isLoadingTrainingContent.value = false
+    }
+
+    fun approveTrainingOrder(order: FsTrainingOrder) {
+        val repo = trainingRepo ?: return
+        if (!isAdminUser) return
+        viewModelScope.launch {
+            val res = repo.approveTrainingOrder(order)
+            if (res.isSuccess) {
+                _toastMessage.value = currentStrings().trainingApprovedToast
+            }
+        }
+    }
+
+    fun rejectTrainingOrder(order: FsTrainingOrder) {
+        val repo = trainingRepo ?: return
+        if (!isAdminUser) return
+        viewModelScope.launch {
+            val res = repo.rejectTrainingOrder(order)
+            if (res.isSuccess) {
+                _toastMessage.value = currentStrings().trainingRejectedToast
             }
         }
     }
@@ -940,6 +1090,13 @@ class AppViewModel(
         val toast: String?
     )
 
+    private data class TrainingBundle(
+        val trainings: List<FsTraining>,
+        val enrolledIds: Set<String>,
+        val userOrders: List<FsTrainingOrder>,
+        val adminOrders: List<FsTrainingOrder>
+    )
+
     class Factory(
         private val application: Application,
         private val userId: String,
@@ -959,6 +1116,7 @@ class AppViewModel(
                 bookRepo = bookRepo,
                 wellnessRepo = WellnessRepository(db.wellnessDao(), prefsRepo, bookRepo),
                 cloudRepo = if (isGuest) null else CloudSyncRepository(application),
+                trainingRepo = if (isGuest) null else TrainingCloudRepository(application),
                 pdfRepo = PdfLibraryRepository(application, db.wellnessDao())
             ) as T
         }
